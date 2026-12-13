@@ -8,6 +8,11 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Support & Bug Reports — [Join us on Telegram](https://t.me/vtspatches)**
+>
+> Having a problem with the patches? Please contact us on Telegram first for direct support, bug reports, feature requests and test builds. This helps us understand the issue, troubleshoot together and verify fixes before public releases.
+
 ## About
 
 Community patches for Blinkit, focused on everyday usability, appearance and privacy. Keep the original app name and shopping experience, with spending insights, live cart totals and customizable settings.
@@ -78,9 +83,9 @@ Select these designs in Patches Settings without repatching. Stock icon options 
 
 ## Support
 
-[Telegram](https://t.me/vtspatches) — feature requests and discussion.
+[Telegram](https://t.me/vtspatches) — preferred contact for direct support, bug reports, feature requests and test builds.
 
-[GitHub Issues](https://github.com/Vtsalparmar/blinkit-morphe-patches/issues) — reproducible bugs.
+[GitHub Issues](https://github.com/Vtsalparmar/blinkit-morphe-patches/issues) — optional public bug tracking.
 
 [Release notes](docs/releases/0.0.4.md) · [Testing notes](docs/device-tests.md)
 

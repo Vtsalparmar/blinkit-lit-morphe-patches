@@ -1,97 +1,164 @@
 <div align="center">
 
-<img src=".github/assets/project-banner.svg" alt="vts:) patches — Blinkit" width="720">
+<img src=".github/assets/project-banner.svg" alt="vts:) patches — Blinkit, refined." width="960">
 
-[Releases](https://github.com/Vtsalparmar/blinkit-morphe-patches/releases) · [Installation](#installation) · [Patches](#patches) · [Telegram](https://t.me/vtspatches)
+# Blinkit Community Patches
 
-<a href="https://morphe.software/add-source?github=Vtsalparmar/blinkit-morphe-patches&amp;app=com.grofers.customerapp"><img src=".github/assets/add-to-morphe.svg" alt="Add to Morphe" height="44"></a>
+**More insight. More control. The same familiar shopping experience.**
+
+Independent, open-source patches for Blinkit, built for Morphe.
+
+<a href="https://morphe.software/add-source?github=Vtsalparmar/blinkit-morphe-patches&amp;app=com.grofers.customerapp"><img src=".github/assets/add-to-morphe.svg" width="204" alt="Add to Morphe"></a>
+<a href="https://github.com/Vtsalparmar/blinkit-morphe-patches/releases/latest"><img src=".github/assets/download-release.svg" width="204" alt="Download latest patches"></a>
+<a href="https://t.me/vtspatches"><img src=".github/assets/join-telegram.svg" width="204" alt="Join Telegram for support and test builds"></a>
+
+[Features](#features) · [Installation](#installation) · [Compatibility](#compatibility) · [All patches](#patches) · [Support](#support)
 
 </div>
 
 > [!IMPORTANT]
 > **Support & Bug Reports — [Join us on Telegram](https://t.me/vtspatches)**
 >
-> Having a problem with the patches? Please contact us on Telegram first for direct support, bug reports, feature requests and test builds. This helps us understand the issue, troubleshoot together and verify fixes before public releases.
+> Please contact us on Telegram first if you experience a bug, want to request a feature or would like to test an upcoming fix. We can troubleshoot together and share test patch bundles before public releases.
 
-## About
+## Features
 
-Community patches for Blinkit, focused on everyday usability, appearance and privacy. Keep the original app name and shopping experience, with spending insights, live cart totals and customizable settings.
+<table>
+<tr>
+<td width="50%" valign="top">
 
-### Compatibility
+### Shopping insights
 
-| | Supported target |
-| :-- | :-- |
-| Patch release | `0.0.4` |
-| Blinkit | `18.44.0` (build `280180440`) |
-| Package | `com.grofers.customerapp` |
-| Input | ARM64-v8a APKM |
-| Tested tools | Morphe Manager 2.10.2 / Patcher 2.8.2 |
+See spending totals, order trends, shopping habits and an interactive calendar using available order history.
 
-The exact build above is device-tested and marked supported. Other versions and architectures have not been validated.
+</td>
+<td width="50%" valign="top">
 
-## Installation
+### Live cart value
 
-1. Install [Morphe Manager](https://github.com/MorpheApp/morphe-manager/releases).
-2. Open **Sources**, add `https://github.com/Vtsalparmar/blinkit-morphe-patches`, or use the **Add to Morphe** button.
-3. Select Blinkit and provide your own original **18.44.0 ARM64-v8a APKM**.
-4. All 14 patches are selected by default. Deselect any you do not want, then patch and install.
-5. Open **Profile → Patches Settings** to manage available in-app controls.
+Keep your product subtotal visible on the View cart button, with a soft animated glow.
 
-If a differently signed Blinkit installation is present, Android may require uninstalling it first. Back up important local data beforehand. Never install an APK from an untrusted source.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
 
-Alternatively, download the `.mpp` from [Releases](https://github.com/Vtsalparmar/blinkit-morphe-patches/releases) and import it as a local patch source. The MPP is not an installable APK.
+### Make it yours
 
-## Patches
+Choose launcher icons, follow your device theme and manage supported features directly in Patches Settings.
 
-All 14 patches are selected by default. Change your selection in Morphe Manager or manage supported features in Patches Settings.
+</td>
+<td width="50%" valign="top">
 
-| Appearance & navigation | |
-| :-- | :-- |
-| Custom app icon | Choose a launcher icon in Patches Settings. Keeps the original icon by default. |
-| Complete themed app icon support | Adds support for themed launcher icons. |
-| Default to system appearance | Follows your device theme by default and keeps your manual theme choice. |
-| In-app patch settings | Adds Patches Settings to your profile to manage supported features. |
-| Fixed Order Again tab | Shows your grocery order history in the Order Again tab. |
-| Hide District shortcut | Hides the District shortcut in the bottom navigation. |
+### A cleaner experience
 
-| Shopping | |
-| :-- | :-- |
-| Show live cart value | Shows the cart subtotal and an animated glow on the View cart button across the bottom tabs. Excludes checkout charges. |
-| Show spending dashboard | Adds an Insights tab to view spending, order trends and shopping habits. |
+Access grocery order history from Order Again, hide the District shortcut and reduce selected interruptions and analytics.
 
-| Performance & feedback | |
-| :-- | :-- |
-| Force highest refresh rate | Requests the highest supported refresh rate, up to 120 Hz. |
-| Reduce app haptic feedback | Reduces vibrations from app feedback. |
-| Hide app-rating dialog | Hides the app rating prompt. |
-| Disable optional update reminders | Hides optional update reminders. Required updates are unaffected. |
+</td>
+</tr>
+</table>
 
-| Privacy | |
-| :-- | :-- |
-| Reduce nonessential analytics | Reduces selected AppsFlyer analytics events. |
-| AppsFlyer advertising identifier opt-out | Requests advertising identifier opt-out from AppsFlyer. |
+### Your app. Your style.
 
-Insights replaces District while enabled. Spending insights use available order history. Privacy patches do not block all tracking. Refresh rate depends on Android and your device. Runtime icon switching requires Android 13 or later.
-
-### Icon gallery
+<div align="center">
 
 | Midnight Gold | Grocery Classic | Rose Minimal | Festive Glow |
 | :---: | :---: | :---: | :---: |
-| <img src="patches/src/main/resources/blinkit/icons/midnight.webp" width="86" alt="Midnight Gold"> | <img src="patches/src/main/resources/blinkit/icons/grocery.webp" width="86" alt="Grocery Classic"> | <img src="patches/src/main/resources/blinkit/icons/rose.webp" width="86" alt="Rose Minimal"> | <img src="patches/src/main/resources/blinkit/icons/festive.webp" width="86" alt="Festive Glow"> |
+| <img src="patches/src/main/resources/blinkit/icons/midnight.webp" width="112" alt="Midnight Gold"> | <img src="patches/src/main/resources/blinkit/icons/grocery.webp" width="112" alt="Grocery Classic"> | <img src="patches/src/main/resources/blinkit/icons/rose.webp" width="112" alt="Rose Minimal"> | <img src="patches/src/main/resources/blinkit/icons/festive.webp" width="112" alt="Festive Glow"> |
 
-Select these designs in Patches Settings without repatching. Stock icon options are also available.
+Choose a design in **Profile → Patches Settings**, without repatching.
+
+The original Blinkit icon remains the default. Stock icon choices are also available.
+
+</div>
+
+## Installation
+
+**Already using Morphe?** Tap the button below to add the patch source.
+
+<a href="https://morphe.software/add-source?github=Vtsalparmar/blinkit-morphe-patches&amp;app=com.grofers.customerapp"><img src=".github/assets/add-to-morphe.svg" width="204" alt="Add to Morphe"></a>
+
+| Step | What to do |
+| :---: | :--- |
+| **01** | Install [Morphe Manager](https://github.com/MorpheApp/morphe-manager/releases). |
+| **02** | Add this repository under **Sources**, using the button above or the source URL below. |
+| **03** | Select Blinkit and provide your own original supported ARM64-v8a APKM. |
+| **04** | Choose your patches, then patch and install. All patches in the current release are selected by default. |
+| **05** | Open Blinkit → **Profile → Patches Settings** to manage supported controls. |
+
+<details>
+<summary><b>Manual source setup</b></summary>
+
+Copy this repository URL into Morphe Manager → Sources:
+
+```text
+https://github.com/Vtsalparmar/blinkit-morphe-patches
+```
+
+Alternatively, download the `.mpp` file from [Releases](https://github.com/Vtsalparmar/blinkit-morphe-patches/releases) and import it as a local patch source. The MPP is not an installable APK.
+
+</details>
+
+> [!NOTE]
+> Android may require uninstalling an existing differently signed Blinkit installation. Back up important local data before doing so. Never install APKs from untrusted sources.
+
+## Compatibility
+
+| Requirement | Supported target |
+| :--- | :--- |
+| Patch release | [v0.0.4](https://github.com/Vtsalparmar/blinkit-morphe-patches/releases/tag/v0.0.4) |
+| Blinkit version | `18.44.0` |
+| Build number | `280180440` |
+| APK type | APKM · ARM64-v8a |
+| Package | `com.grofers.customerapp` |
+| Tested tools | Morphe Manager 2.10.2 · Patcher 2.8.2 |
+
+This exact Blinkit build has been device-tested and is marked supported. Other builds and architectures have not been validated. See [device testing notes](docs/device-tests.md) for coverage and limitations.
+
+## Patches
+
+<!-- PATCHES_START -->
+> **[v0.0.4](https://github.com/Vtsalparmar/blinkit-morphe-patches/releases/tag/v0.0.4)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**14 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+
+| # | App | Patches | Version | Package |
+|---|---|---|---|---|
+| 1 | [**Blinkit**](PATCHES.md#blinkit-comgroferscustomerapp) | 14 | `18.44.0` | [`com.grofers.customerapp`](https://play.google.com/store/apps/details?id=com.grofers.customerapp) |
+<!-- PATCHES_END -->
+
+[**Browse the complete patch list →**](PATCHES.md)
+
+<details>
+<summary><b>Feature notes and limitations</b></summary>
+
+- Insights replaces District while enabled. Spending insights use available order history.
+- Live cart value shows the product subtotal, excluding checkout charges.
+- Privacy patches reduce selected AppsFlyer analytics; they do not block all tracking.
+- Refresh rate depends on your Android device.
+- Runtime icon switching requires Android 13 or later.
+
+</details>
 
 ## Support
 
-[Telegram](https://t.me/vtspatches) — preferred contact for direct support, bug reports, feature requests and test builds.
+**The community is on Telegram.** Join for bug reports, direct help, feature requests and test patch bundles.
 
-[GitHub Issues](https://github.com/Vtsalparmar/blinkit-morphe-patches/issues) — optional public bug tracking.
+<a href="https://t.me/vtspatches"><img src=".github/assets/join-telegram.svg" width="204" alt="Join Telegram"></a>
 
-[Release notes](docs/releases/0.0.4.md) · [Testing notes](docs/device-tests.md)
+When reporting a bug, include the Blinkit version, Morphe version, patch release, selected patches, device and Android version. Screenshots and redacted logs help us reproduce the problem. Never share order details, addresses, credentials or other sensitive information.
 
-Include your Blinkit version, device, Android version, Morphe version and selected patches when reporting a problem. Redact private information from logs and screenshots.
+[GitHub Issues](https://github.com/Vtsalparmar/blinkit-morphe-patches/issues) remains available for optional public bug tracking.
 
-## Build from source
+## Project resources
+
+| Resource | Description |
+| :--- | :--- |
+| [Releases](https://github.com/Vtsalparmar/blinkit-morphe-patches/releases) | Download published patch bundles |
+| [Patch reference](PATCHES.md) | Every patch and its description |
+| [Release notes](docs/releases/0.0.4.md) | Current release details |
+| [Device testing](docs/device-tests.md) | Validation coverage and known limitations |
+
+<details>
+<summary><b>Build from source</b></summary>
 
 Use JDK 21 and the Gradle wrapper. Follow the [Morphe development setup guide](https://github.com/MorpheApp/morphe-documentation/blob/main/docs/morphe-development/1_setup.md) for package registry access.
 
@@ -99,10 +166,22 @@ Use JDK 21 and the Gradle wrapper. Follow the [Morphe development setup guide](h
 ./gradlew :patches:buildAndroid
 ```
 
-The bundle is generated in `patches/build/libs/`. Release metadata and the detailed patch reference are generated by the release workflow.
+The bundle is generated in `patches/build/libs/`. Release metadata and the patch reference are generated by the release workflow.
+
+</details>
 
 ## License
 
-[GNU GPL v3](LICENSE). See [NOTICE](NOTICE) for upstream attribution and naming restrictions.
+Released under the [GNU GPL v3](LICENSE). See [NOTICE](NOTICE) for upstream attribution and naming restrictions.
 
-An independent project compatible with Morphe; not affiliated with, endorsed by, or maintained by Blinkit or the Morphe project. No original or prepatched APKs are distributed here.
+---
+
+<div align="center">
+
+**vts:) patches**
+
+<sub>Independent community project compatible with Morphe. Not affiliated with, endorsed by, or maintained by Blinkit or the Morphe project. No original or prepatched APKs are distributed here.</sub>
+
+[Telegram](https://t.me/vtspatches) · [Releases](https://github.com/Vtsalparmar/blinkit-morphe-patches/releases) · [Back to top](#blinkit-community-patches)
+
+</div>

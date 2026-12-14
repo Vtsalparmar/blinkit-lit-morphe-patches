@@ -12,6 +12,11 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction35c
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
 
 private const val BMAP = "Lcom/blinkit/commons/ui/base/gms/BMapView;"
 private const val CRYSTAL = "Lcom/blinkit/commons/ui/base/gms/CrystalMapFragment;"
@@ -42,6 +47,22 @@ private object LegacyConfirm : Fingerprint(definingClass = LEGACY, name = "Z3",
 
 private const val SNIPPET = "Lcom/blinkit/commons/ui/ui/snippets/mapSnippet/MapSnippetVH;"
 private const val SNIPPET_DATA = "Lcom/blinkit/commons/ui/ui/snippets/mapSnippet/MapSnippetData;"
+private const val MODERN = "Lcom/blinkit/commons/ui/ui/customviews/AddressMapView;"
+private const val MARKER = "Lcom/blinkit/commons/ui/base/data/MarkerData;"
+private object ModernMove : Fingerprint(definingClass = MODERN, name = "g",
+    parameters = listOf("Ljava/lang/Double;", "Ljava/lang/Double;", "F"), returnType = "V")
+private object ModernMoveWithAction : Fingerprint(definingClass = MODERN, name = "c",
+    parameters = listOf("Ljava/lang/Double;", "Ljava/lang/Double;", "F", "Lcom/blinkit/droiddex/thermal/a;"), returnType = "F")
+private object ModernPin : Fingerprint(definingClass = MODERN, name = "setPinMarker",
+    parameters = listOf(MARKER), returnType = "V")
+private object ModernListener : Fingerprint(definingClass = MODERN, name = "setDragListener",
+    parameters = listOf("Lcom/blinkit/commons/ui/ui/customviews/h;"), returnType = "V")
+private object ModernInteraction : Fingerprint(definingClass = MODERN, name = "setMapInteractionEnabled",
+    parameters = listOf("Z"), returnType = "V")
+private object ModernIdle : Fingerprint(definingClass = MODERN, name = "setupCameraListeners\$lambda\$1",
+    parameters = listOf(MODERN), returnType = "V")
+private object ModernZoom : Fingerprint(definingClass = MODERN, name = "getCurrentZoomLevel",
+    parameters = emptyList(), returnType = "Ljava/lang/Float;")
 private object MapSnippetBind : Fingerprint(definingClass = SNIPPET, name = "setData",
     parameters = listOf(SNIPPET_DATA), returnType = "V")
 private object CrystalCreate : Fingerprint(definingClass = CRYSTAL, name = "onCreateView",
@@ -170,6 +191,51 @@ val openStreetMap = patch(
         check(crystalCreate.accessFlags == 0x11 && crystalCreate.implementation?.registerCount == 7)
         crystalCreate.addInstructions(0,
             "invoke-static/range {p0 .. p0}, $BRIDGE->observeCrystal(Ljava/lang/Object;)V")
+        // The server-driven address screen is distinct from MapFragment.
+        // Observe its genuine native camera targets, pin and interaction policy.
+        listOf(ModernMove.method to 7, ModernMoveWithAction.method to 10).forEach { (m, regs) ->
+            check(m.accessFlags == 0x11 && m.implementation?.registerCount == regs)
+            m.addInstructions(0, "invoke-static/range {p0 .. p3}, $BRIDGE->modernMove(Ljava/lang/Object;Ljava/lang/Double;Ljava/lang/Double;F)V")
+        }
+        val modernPin = ModernPin.method
+        check(modernPin.accessFlags == 0x12 && modernPin.implementation?.registerCount == 5)
+        modernPin.addInstructions(0, "invoke-static {p0,p1}, $BRIDGE->modernPin(Ljava/lang/Object;Ljava/lang/Object;)V")
+        val modernListener = ModernListener.method
+        check(modernListener.accessFlags == 0x12 && modernListener.implementation?.registerCount == 4)
+        modernListener.addInstructions(0, "invoke-static {p0,p1}, $BRIDGE->modernListener(Ljava/lang/Object;Ljava/lang/Object;)V")
+        val interaction = ModernInteraction.method
+        check(interaction.accessFlags == 0x11 && interaction.implementation?.registerCount == 2)
+        interaction.addInstructions(0, "invoke-static {p0,p1}, $BRIDGE->modernInteraction(Ljava/lang/Object;Z)V")
+        // Replace exactly the two verified camera reads in AddressMapView,
+        // not GoogleMap globally. The wrapper uses the stock map unless a
+        // scoped native idle callback is reading our settled selection.
+        val modernIdle = ModernIdle.method
+        val modernZoom = ModernZoom.method
+        listOf(Triple(modernIdle,0x1a,9),Triple(modernZoom,0x11,1)).forEach { (m, flags, regs) ->
+            check(m.accessFlags == flags && m.implementation?.registerCount == regs)
+            val impl = checkNotNull(m.implementation)
+            val code = impl.instructions.toList()
+            val hit = code.withIndex().single { (_,i) ->
+                val ref = (i as? ReferenceInstruction)?.reference as? MethodReference
+                i.opcode == Opcode.INVOKE_VIRTUAL && ref?.definingClass == GOOGLE &&
+                    ref.name == "h" && ref.parameterTypes.isEmpty() && ref.returnType == CAMERA
+            }
+            val invoke = hit.value as FiveRegisterInstruction
+            check(invoke.registerCount == 1 && invoke.registerC == 0)
+            check(code[hit.index+1].opcode == Opcode.MOVE_RESULT_OBJECT &&
+                (code[hit.index+1] as OneRegisterInstruction).registerA == 0)
+            impl.replaceInstruction(hit.index, BuilderInstruction35c(Opcode.INVOKE_STATIC, 1, 0, 0, 0, 0, 0,
+                ImmutableMethodReference(BRIDGE, "modernCameraForMap", listOf("Ljava/lang/Object;"), "Ljava/lang/Object;")))
+            m.addInstructions(hit.index+2, "check-cast v0, $CAMERA")
+        }
+        modernIdle.addInstructions(0, """
+            invoke-static/range {p0 .. p0}, $BRIDGE->suppressModernIdle(Ljava/lang/Object;)Z
+            move-result v0
+            if-eqz v0, :stock_modern_idle
+            return-void
+            :stock_modern_idle
+            nop
+        """.trimIndent())
         OsmAssets.install()
     }
 }

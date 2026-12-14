@@ -18,6 +18,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.TextView;
+import android.view.Gravity;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -31,7 +33,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * OSM basemap adapter for the two verified Blinkit 18.44.0 map-ready callbacks.
+ * OSM basemap adapter for the verified Blinkit 18.44.0 map-ready callbacks.
  * Stock map remains the source of truth for gestures, projection, selection,
  * native camera callbacks and application data. Never synthesize an address,
  * order position or success callback.
@@ -182,6 +184,9 @@ public final class OsmMapBridge {
         final Object owner, map;
         final int kind;
         final PassiveWebView web;
+        final TextView status;
+        final long started = android.os.SystemClock.uptimeMillis();
+        String phase = "OSM-01";
         final Method getCamera, getProjection;
         boolean closed, loaded, pending, warned, visible;
         String lastCamera = "", lastFeatures = "";
@@ -191,6 +196,14 @@ public final class OsmMapBridge {
             getCamera = map.getClass().getMethod("h");
             getProjection = map.getClass().getMethod("i");
             web = new PassiveWebView(frame);
+            status = new TextView(frame.getContext());
+            status.setTextColor(Color.WHITE);
+            status.setTextSize(11);
+            status.setBackgroundColor(0xE8333333);
+            status.setPadding(10, 5, 10, 5);
+            status.setVisibility(View.GONE);
+            status.setClickable(false);
+            status.setFocusable(false);
         }
 
         @SuppressLint("SetJavaScriptEnabled")
@@ -236,6 +249,7 @@ public final class OsmMapBridge {
                     @Override public void onPageFinished(WebView v, String url) {
                         if (!closed && (ORIGIN + "index.html").equals(url)) {
                             loaded = true;
+                            phase = "OSM-02";
                             Log.i(TAG, "Local map document loaded");
                         }
                     }
@@ -245,6 +259,9 @@ public final class OsmMapBridge {
                     }
                 });
                 frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
+                FrameLayout.LayoutParams badge = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+                badge.setMargins(4, 4, 4, 4);
+                frame.addView(status, badge);
                 frame.addOnAttachStateChangeListener(this);
                 web.loadUrl(ORIGIN + "index.html");
                 frame.post(this);
@@ -285,7 +302,8 @@ public final class OsmMapBridge {
                 return null;
             return new JSONObject().put("center", coord).put("zoom", mapZoom).put("bearing", bearing)
                 .put("x", (double)center.x / frame.getWidth())
-                .put("y", (double)center.y / frame.getHeight());
+                .put("y", (double)center.y / frame.getHeight())
+                .put("width", frame.getWidth()).put("height", frame.getHeight());
         }
 
         private JSONObject features() throws Exception {
@@ -330,6 +348,8 @@ public final class OsmMapBridge {
                 try {
                     JSONObject c = camera();
                     if (c == null) {
+                        phase = "OSM-02";
+                        visible = false;
                         web.setAlpha(0f);
                         lastCamera = "";
                     } else {
@@ -339,20 +359,30 @@ public final class OsmMapBridge {
                         if (now - featureTime >= 500) {
                             featureTime = now;
                             String next = features().toString();
-                            if (!next.equals(lastFeatures)) { featureJson = next; lastFeatures = next; }
+                            if (!next.equals(lastFeatures)) { featureJson = next; }
                         }
-                        String command = "(function(){if(!window.vtsMap)return false;";
+                        String command = "(function(){if(!window.vtsMap)return 0;";
                         if (!cameraJson.equals(lastCamera)) {
                             command += "window.vtsMap.camera(" + cameraJson + ");";
-                            lastCamera = cameraJson;
+
                         }
                         if (!featureJson.isEmpty()) command += "window.vtsMap.features(" + featureJson + ");";
-                        command += "return window.vtsMap.ready();})()";
+                        command += "return window.vtsMap.ready()?2:1;})()";
+                        final String sentFeatures = featureJson;
                         pending = true;
                         web.evaluateJavascript(command, result -> {
                             pending = false;
                             if (!closed) {
-                                boolean ready = "true".equals(result);
+                                boolean ready = "2".equals(result);
+                                if (ready || "1".equals(result)) {
+                                    lastCamera = cameraJson;
+                                    if (!sentFeatures.isEmpty()) lastFeatures = sentFeatures;
+                                    phase = "OSM-04";
+                                } else {
+                                    lastCamera = "";
+                                    lastFeatures = "";
+                                    phase = "OSM-03";
+                                }
                                 web.setAlpha(ready ? 1f : 0f);
                                 if (ready && !visible) Log.i(TAG, "Independent map visible");
                                 visible = ready;
@@ -361,6 +391,8 @@ public final class OsmMapBridge {
                     }
                 } catch (Exception | LinkageError e) {
                     pending = false;
+                    visible = false;
+                    phase = "OSM-02";
                     web.setAlpha(0f);
                     lastCamera = "";
                     if (!warned) { warned = true; Log.w(TAG, "Stock camera unavailable; native map retained"); }
@@ -368,6 +400,11 @@ public final class OsmMapBridge {
             } else if (!frame.isShown()) {
                 web.setAlpha(0f);
             }
+            // Visible, non-sensitive test diagnostic only after a prolonged failure.
+            boolean showFailure = !visible && frame.isShown() &&
+                android.os.SystemClock.uptimeMillis() - started >= 10000;
+            status.setText("Map unavailable · " + phase);
+            status.setVisibility(showFailure ? View.VISIBLE : View.GONE);
             frame.postDelayed(this, 180);
         }
         @Override public void onViewAttachedToWindow(View v) {}
@@ -381,6 +418,7 @@ public final class OsmMapBridge {
             if (ref != null && ref.get() == this) SESSIONS.remove(frame);
             try {
                 web.stopLoading();
+                if (status.getParent() == frame) frame.removeView(status);
                 if (web.getParent() == frame) frame.removeView(web);
                 web.destroy();
             } catch (RuntimeException ignored) {}

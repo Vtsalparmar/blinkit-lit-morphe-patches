@@ -148,7 +148,8 @@ public final class OsmMapBridge {
         if(owner==null||!actual(lat,lon)||Looper.myLooper()!=Looper.getMainLooper())return;
         LegacyState s=legacy(owner);
         double z=Float.isFinite(zoom)&&zoom>=3&&zoom<=24?zoom:18;
-        if(s.target&&Math.abs(s.lat-lat)<1e-7&&Math.abs(OsmGeometry.wrapLongitude(s.lon-lon))<1e-7&&Math.abs(s.zoom-z)<.01)return;
+        if(s.target&&s.pending&&Math.abs(s.lat-lat)<1e-7&&Math.abs(OsmGeometry.wrapLongitude(s.lon-lon))<1e-7&&Math.abs(s.zoom-z)<.01)return;
+        if(s.chosen&&!s.pending&&Math.abs(s.chosenLat-lat)<1e-7&&Math.abs(OsmGeometry.wrapLongitude(s.chosenLon-lon))<1e-7&&Math.abs(s.chosenZoom-z)<.01)return;
         s.lat=lat;s.lon=lon;s.zoom=z;s.target=true;s.pending=true;s.announced=false;s.serial++;
         schedule(owner,null,3,0);
     }
@@ -166,7 +167,9 @@ public final class OsmMapBridge {
     }
     public static void modernListener(Object owner,Object listener) {
         if(owner==null)return;
-        LegacyState s=legacy(owner);s.modernListener=listener!=null;
+        LegacyState s=legacy(owner);
+        boolean was=s.modernListener;s.modernListener=listener!=null;
+        if(!was&&s.modernListener){s.announced=true;s.pending=true;}
         schedule(owner,null,3,0);
     }
     public static void modernInteraction(Object owner,boolean enabled) {
@@ -251,7 +254,7 @@ public final class OsmMapBridge {
         LegacyState s=legacy(owner);
         Object view=optionalField(owner,"b2");
         Object old=s.boundView==null?null:s.boundView.get();
-        if(old!=null&&old!=view){
+        if(s.boundView!=null&&view!=null&&old!=view){
             Session active=s.session==null?null:s.session.get();
             if(active!=null)active.close();
             s.target=false;s.chosen=false;s.pending=true;s.touching=false;s.announced=false;s.serial++;
@@ -298,7 +301,7 @@ public final class OsmMapBridge {
                 Session previous = ref == null ? null : ref.get();
                 if (previous != null) {
                     if(previous.owner==owner && previous.kind==kind && !previous.closed && previous.web.getParent()==frame &&
-                        (previous.map==current || kind==2))return;
+                        (previous.map==current || (kind==2 && Double.isFinite(previous.pinX)&&Double.isFinite(previous.pinY))))return;
                     previous.close();
                 }
                 Session session = new Session(frame, owner, current, kind);
@@ -873,6 +876,12 @@ public final class OsmMapBridge {
                     if (!warned) { warned = true; Log.w(TAG, "Stock camera unavailable; native map retained"); }
                 }
             } // Parent visibility already controls children; do not clear overlay alpha.
+            // Keep the basemap above any native renderer child added after attach.
+            // Only reorder children INSIDE the map container, never app controls.
+            if(visible && frame.isShown() && frame.getChildCount()>0){
+                View top=frame.getChildAt(frame.getChildCount()-1);
+                if(top!=web&&top!=status){web.bringToFront();status.bringToFront();}
+            }
             // Visible, non-sensitive test diagnostic only after a prolonged failure.
             boolean showFailure = !visible && frame.isShown() &&
                 android.os.SystemClock.uptimeMillis() - started >= 10000;
@@ -898,12 +907,10 @@ public final class OsmMapBridge {
                 legacyState.chosen = false;
                 legacyState.pending = true;
             }
-            try {
-                web.stopLoading();
-                if (status.getParent() == frame) frame.removeView(status);
-                if (web.getParent() == frame) frame.removeView(web);
-                web.destroy();
-            } catch (RuntimeException ignored) {}
+            try {web.stopLoading();}catch(RuntimeException ignored){}
+            try {if(status.getParent()==frame)frame.removeView(status);}catch(RuntimeException ignored){}
+            try {if(web.getParent()==frame)frame.removeView(web);}catch(RuntimeException ignored){}
+            try {web.destroy();}catch(RuntimeException ignored){}
         }
     }
 }

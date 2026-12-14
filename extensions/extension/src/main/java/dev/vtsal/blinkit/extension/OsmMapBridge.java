@@ -308,7 +308,7 @@ public final class OsmMapBridge {
         if(owner==null)return;
         LegacyState s=legacy(owner);
         boolean was=s.modernListener;s.modernListener=listener!=null;
-        if(!was&&s.modernListener){s.announced=true;s.pending=true;}
+        if(!was&&s.modernListener){s.announced=false;s.pending=true;s.serial++;}
         schedule(owner,null,3,0);
     }
     private static boolean nativeReadOnly(LegacyState s) {
@@ -421,10 +421,13 @@ public final class OsmMapBridge {
             Method pin=owner.getClass().getDeclaredMethod("setPinMarker",markerType);
             Method bind=owner.getClass().getDeclaredMethod("setDragListener",listenerType);
             pin.setAccessible(true);bind.setAccessible(true);
-            pin.invoke(owner,marker);
+            // The original setter stores the listener before its null-safe
+            // Google callback registration. The visual overlay is independent.
             bind.invoke(owner,listener);
+            try{pin.invoke(owner,marker);}catch(Exception|LinkageError ignored){}
             if(optionalField(owner,"d")==listener){
                 s.modernListener=true;s.installedConfig=new WeakReference<>(action);
+                s.announced=false;s.pending=true;s.serial++;
                 reviewStage="edit-listener-bound";
             }
         }catch(Exception|LinkageError ignored){reviewStage="edit-bind-"+ignored.getClass().getSimpleName();}
@@ -1236,7 +1239,8 @@ public final class OsmMapBridge {
                         boolean notify = changed || seenRevision != revision || s.announced;
                         s.chosenLat=lat; s.chosenLon=lon; s.chosenZoom=zoom;
                         s.chosen=true; s.pending=false; s.announced=false; seenRevision=revision;
-                        if (notify && !directPreview && !readOnly(s)) legacyCallback(true);
+                        phase="OSM-READY";
+                        if (notify && !directPreview && !readOnly(s) && !lockedLegacy()) legacyCallback(true);
                     } catch (Exception ignored) { phase="OSM-03"; sentSerial=-1; }
                 });
             } catch (Exception | LinkageError ignored) { pending=false; phase="OSM-02"; }

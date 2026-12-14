@@ -57,7 +57,8 @@ public final class OsmMapBridge {
                 .append(" ").append(s.phase).append(" loaded=").append(s.loaded?1:0)
                 .append(" vis=").append(s.visible?1:0).append(" a=").append(Math.round(s.web.getAlpha()*100))
                 .append(" target=").append(s.legacyState!=null&&s.legacyState.target?1:0)
-                .append(" lock=").append(s.legacyState!=null&&s.lockedLegacy()?1:0);
+                .append(" lock=").append(s.legacyState!=null&&s.lockedLegacy()?1:0)
+                .append(" mode=").append(s.directPreview?"preview":"nested");
         }
         return out.toString();
     }
@@ -65,6 +66,7 @@ public final class OsmMapBridge {
     private static final String TILE_HOST = "tiles.openfreemap.org";
     private static final String MAP_VIEW = "com.google.android.gms.maps.MapView";
     private static final String ADDRESS_VIEW = "com.blinkit.commons.ui.ui.customviews.AddressMapView";
+    private static final String ADDRESS_ACTIVITY="com.blinkit.quickdelivery.ui.screens.address.map.views.AddressMapCwActivity";
     private static final String CONFIG_ACTION="com.blinkit.commons.ui.base.action.blinkitaction.models.SetMapConfigAction";
     private static final String MOVE_ACTION="com.blinkit.quickdelivery.base.action.blinkitaction.MoveToMapCoordinateActionData";
     private static final String BMAP_VIEW = "com.blinkit.commons.ui.base.gms.BMapView";
@@ -140,9 +142,9 @@ public final class OsmMapBridge {
         double lat, lon, zoom, chosenLat, chosenLon, chosenZoom;
         boolean target, chosen, dispatching, pending = true, touching, announced;
         boolean modernListener, modernEnabled=true, pageReadOnly;
-        boolean interactionKnown;
+        boolean interactionKnown, reviewSurface;
         WeakReference<Object> pageModel;
-        double markerLat=Double.NaN,markerLon=Double.NaN;
+        double markerLat=Double.NaN,markerLon=Double.NaN,explicitLat=Double.NaN,explicitLon=Double.NaN;
         int serial;
         WeakReference<Session> session;
         WeakReference<Object> boundView;
@@ -198,9 +200,11 @@ public final class OsmMapBridge {
                         // A new page model must not inherit another saved pin.
                         s.target=false;s.chosen=false;s.pending=true;s.announced=false;s.serial++;
                         s.markerLat=Double.NaN;s.markerLon=Double.NaN;
+                        s.explicitLat=Double.NaN;s.explicitLon=Double.NaN;s.reviewSurface=false;
                         Session active=s.session==null?null:s.session.get();
-                        if(active!=null&&!active.closed){active.visible=false;active.web.setAlpha(0f);active.restoreShimmer();}
+                        if(active!=null&&!active.closed){active.visible=false;active.web.setAlpha(0f);active.restoreShimmer();active.lastCamera="";active.lastFeatures="";active.sentSerial=-1;}
                     }
+                    if(explicit!=null){s.explicitLat=explicit[0];s.explicitLon=explicit[1];}
                     if(readOnly(s)&&actual(s.markerLat,s.markerLon))setModernTarget(owner,s.markerLat,s.markerLon,zoom);
                     else if(explicit!=null&&(!s.target||readOnly(s)))setModernTarget(owner,explicit[0],explicit[1],zoom);
                     Log.i(TAG,s.pageReadOnly?"Read-only address page bound":"Interactive address page bound");
@@ -231,7 +235,7 @@ public final class OsmMapBridge {
                 Session active=s.session==null?null:s.session.get();
                 if(active!=null&&!active.closed)active.close();
                 s.target=false;s.chosen=false;s.pending=true;s.announced=false;
-                s.markerLat=Double.NaN;s.markerLon=Double.NaN;s.serial++;
+                s.markerLat=Double.NaN;s.markerLon=Double.NaN;s.explicitLat=Double.NaN;s.explicitLon=Double.NaN;s.reviewSurface=false;s.serial++;
             }
             s.pageModel=new WeakReference<>(model);
             s.pageReadOnly=Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction"));
@@ -248,7 +252,7 @@ public final class OsmMapBridge {
                     Log.i(TAG,"Address config received before native map gate; marker available");
                 }else{
                     double[] explicit=explicitAddress(call(model,"n"));
-                    if(explicit!=null){explicitCalls++;if(readOnly(s)||!s.target)setModernTarget(owner,explicit[0],explicit[1],zoom);}
+                    if(explicit!=null){explicitCalls++;s.explicitLat=explicit[0];s.explicitLon=explicit[1];if(readOnly(s)||!s.target)setModernTarget(owner,explicit[0],explicit[1],zoom);}
                     Log.i(TAG,"Address config received before native map gate; no draggable marker");
                 }
             }else{
@@ -300,8 +304,70 @@ public final class OsmMapBridge {
         if(!was&&s.modernListener){s.announced=true;s.pending=true;}
         schedule(owner,null,3,0);
     }
-    private static boolean readOnly(LegacyState s) {
+    private static boolean nativeReadOnly(LegacyState s) {
         return s.pageReadOnly || (s.interactionKnown && !s.modernEnabled);
+    }
+    private static boolean readOnly(LegacyState s) {
+        return nativeReadOnly(s)||s.reviewSurface;
+    }
+    private static ActivityContext addressActivity(View v) {
+        android.content.Context ctx=v.getContext();
+        for(int i=0;ctx!=null&&i<20;i++){
+            if(ctx instanceof android.app.Activity){
+                android.app.Activity a=(android.app.Activity)ctx;
+                return ADDRESS_ACTIVITY.equals(a.getClass().getName())?new ActivityContext(a.getWindow().getDecorView()):null;
+            }
+            if(!(ctx instanceof android.content.ContextWrapper))break;
+            android.content.Context next=((android.content.ContextWrapper)ctx).getBaseContext();
+            if(next==ctx)break;ctx=next;
+        }
+        return null;
+    }
+    private static final class ActivityContext {
+        final View root;
+        ActivityContext(View v){root=v;}
+    }
+    private static boolean reviewHeading(View v,int depth){
+        if(v==null||depth>40||!v.isShown())return false;
+        if(v instanceof TextView){
+            CharSequence t=((TextView)v).getText();
+            if(t!=null&&"Review your delivery pin".equalsIgnoreCase(t.toString().trim()))return true;
+        }
+        CharSequence d=v.getContentDescription();
+        if(d!=null&&"Review your delivery pin".equalsIgnoreCase(d.toString().trim()))return true;
+        if(v instanceof ViewGroup){
+            ViewGroup g=(ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++)if(reviewHeading(g.getChildAt(i),depth+1))return true;
+        }
+        return false;
+    }
+    // Runtime trace 12 proved the config marker arrived but the review remained
+    // an S3 nested session: Google never ran the native pin/lock configuration.
+    // Recognize the actual page independently of that gated interaction flag.
+    private static boolean refreshPreviewMode(Object owner,Object nativeMap){
+        if(!(owner instanceof View))return false;
+        LegacyState s=legacy(owner);
+        View view=(View)owner;
+        if(!view.isAttachedToWindow()||!view.isShown())return false;
+        ActivityContext activity=addressActivity(view);
+        if(activity==null)return false;
+        boolean heading=reviewHeading(activity.root,0);
+        boolean pin=false;
+        try{
+            Object candidate=call(owner,"getDraggableMarkerView");
+            if(candidate instanceof View){
+                View p=(View)candidate;
+                pin=p.isShown()&&p.getWidth()>0&&p.getHeight()>0;
+            }
+        }catch(Exception ignored){}
+        boolean locked=nativeMap==null||!s.modernListener||!s.modernEnabled;
+        boolean marker=actual(s.markerLat,s.markerLon);
+        boolean next=OsmGeometry.previewSurface(heading,marker,locked,pin);
+        if(next==s.reviewSurface)return false;
+        s.reviewSurface=next;
+        s.pending=true;s.chosen=false;s.touching=false;s.announced=false;s.serial++;
+        reviewStage=next?"review-surface":"interactive-surface";
+        return true;
     }
     public static void modernInteraction(Object owner,boolean enabled) {
         if(owner==null)return;
@@ -416,6 +482,7 @@ public final class OsmMapBridge {
                 // A locked review is a separate preview, not a GoogleMap overlay.
                 // AddressMapView is a verified FrameLayout with the whole map area.
                 // Its address details, toolbar and save action are outside it.
+                if(kind==3)refreshPreviewMode(owner,current);
                 if(kind==3 && owner instanceof FrameLayout && readOnly(legacy(owner))){
                     container=owner;current=null;
                 }
@@ -589,7 +656,7 @@ public final class OsmMapBridge {
         boolean nativePinVisible;
         boolean closed, loaded, pending, warned, visible;
         int reloads, evaluation;
-        long pendingSince, lastHealthy=android.os.SystemClock.uptimeMillis();
+        long pendingSince, lastHealthy=android.os.SystemClock.uptimeMillis(), lastModeCheck;
         boolean recovering;
         View hiddenShimmer;
         int originalShimmerVisibility;
@@ -948,6 +1015,49 @@ public final class OsmMapBridge {
                 s.lat=lat; s.lon=lon; s.zoom=18; s.target=true; s.pending=true; s.serial++;
             } catch (Exception ignored) {}
         }
+        // Fixed delivery review uses only the actual config marker or explicit
+        // address pair, not the map's stale camera, GPS fallback or selection
+        // callbacks. No draggable pin/layout or GoogleMap object is required.
+        private void runPreview(){
+            LegacyState s=legacyState;
+            double lat=s.markerLat,lon=s.markerLon;
+            if(!actual(lat,lon)){lat=s.explicitLat;lon=s.explicitLon;}
+            if(!actual(lat,lon)){
+                phase="OSM-05";visible=false;web.setAlpha(0f);return;
+            }
+            try{
+                double z=Double.isFinite(s.zoom)&&s.zoom>=3&&s.zoom<=24?s.zoom:18;
+                JSONObject target=new JSONObject().put("center",coordinate(lat,lon))
+                    .put("zoom",Math.max(2,z-1)).put("bearing",0)
+                    .put("x",.5).put("y",.5).put("preview",true).put("interactive",false)
+                    .put("width",frame.getWidth()).put("height",frame.getHeight());
+                String cameraJson=target.toString();
+                JSONObject fixed=new JSONObject().put("markers",new JSONArray().put(coordinate(lat,lon))).put("lines",new JSONArray());
+                String featureJson=fixed.toString();
+                boolean changed=!cameraJson.equals(lastCamera)||!featureJson.equals(lastFeatures);
+                if(changed){visible=false;web.setAlpha(0f);}
+                String command="(function(){if(!window.vtsMap)return 0;";
+                if(changed)command+="window.vtsMap.camera("+cameraJson+");window.vtsMap.features("+featureJson+");";
+                command+="return window.vtsMap.failed()?3:(window.vtsMap.ready()?(window.vtsMap.settled()?2:4):1);})()";
+                final int request=s.serial,token=++evaluation;
+                pending=true;pendingSince=android.os.SystemClock.uptimeMillis();
+                web.evaluateJavascript(command,raw->{
+                    if(closed||token!=evaluation)return;
+                    pending=false;
+                    if(request!=s.serial)return;
+                    if("3".equals(raw)){reload();return;}
+                    if("1".equals(raw)||"2".equals(raw)||"4".equals(raw)){
+                        lastCamera=cameraJson;lastFeatures=featureJson;phase="OSM-04";
+                    }else{lastCamera="";lastFeatures="";phase="OSM-03";return;}
+                    // Do not show a previous address while the new preview
+                    // tiles load. Once displayed, preserve it during refresh.
+                    if("2".equals(raw)||("4".equals(raw)&&visible)){
+                        if("2".equals(raw))lastHealthy=android.os.SystemClock.uptimeMillis();
+                        visible=true;phase="OSM-READY";web.setAlpha(1f);
+                    }
+                });
+            }catch(Exception|LinkageError ignored){pending=false;phase="OSM-02";visible=false;web.setAlpha(0f);}
+        }
         private void runLegacy() {
             LegacyState s = legacyState;
             seedLegacy();
@@ -1018,11 +1128,24 @@ public final class OsmMapBridge {
             if (!frame.isAttachedToWindow()) { close(); return; }
             if(web.getParent()!=frame){restart();return;}
             long nowTick=android.os.SystemClock.uptimeMillis();
+            if(kind==3&&frame.isShown()&&nowTick-lastModeCheck>=900){
+                lastModeCheck=nowTick;
+                Object nativeMap=null;
+                try{nativeMap=call(owner,"getGoogleMapForProjection");}catch(Exception ignored){}
+                refreshPreviewMode(owner,nativeMap);
+                if(directPreview!=readOnly(legacyState)){
+                    // Schedule the correct parent/nested surface; do not render
+                    // on the obsolete surface while its replacement attaches.
+                    visible=false;web.setAlpha(0f);
+                    schedule(owner,nativeMap,3,0);frame.postDelayed(this,180);return;
+                }
+            }
             if(pending && nowTick-pendingSince>5000){pending=false;evaluation++;sentSerial=-1;lastCamera="";}
             if(frame.isShown() && !pending && nowTick-lastHealthy>25000 && (legacyState==null || !legacyState.touching)) reload();
             if (loaded && !pending && frame.isShown() && frame.getWidth() > 0 && frame.getHeight() > 0
                     && frame.getWindowVisibility() == View.VISIBLE) {
-                if (legacyState!=null) runLegacy();
+                if(directPreview)runPreview();
+                else if (legacyState!=null) runLegacy();
                 else try {
                     long now=android.os.SystemClock.uptimeMillis();
                     if(cachedFeatures==null||now-featureTime>=500){

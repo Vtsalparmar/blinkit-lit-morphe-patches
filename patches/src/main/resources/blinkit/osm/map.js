@@ -2,7 +2,7 @@
 (function () {
     'use strict';
     let map = null, data = {markers:[],lines:[]}, hasTiles = false, fatal = false;
-    let independent=false, serial=-1, revision=0, lastLayout='';
+    let independent=false, serial=-1, revision=0, lastLayout='', layoutOnly=false;
     function applyFeatures() {
         if (!map || !map.getSource('vts-data')) return;
         const features = [];
@@ -35,7 +35,7 @@
                 },options));
                 if (independent) {
                     map.touchZoomRotate.disableRotation();
-                    map.on('moveend',function(){revision++;});
+                    map.on('moveend',function(){if(!layoutOnly)revision++;});
                 }
                 map.on('load',function(){
                     map.addSource('vts-data',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
@@ -58,6 +58,8 @@
         if(key!==lastLayout) {
             const attribution=document.getElementById('attribution');
             if(attribution) attribution.style.bottom=(padding(c).bottom+4)+'px';
+            layoutOnly=true;
+            try {
             map.resize();
             // Preserve the coordinate under the existing native pin when the
             // sheet changes size; never recenter on the old Google camera.
@@ -65,6 +67,7 @@
             if(c.locked) {map.dragPan.disable();map.touchZoomRotate.disable();map.doubleClickZoom.disable();}
             else {map.dragPan.enable();map.touchZoomRotate.enable();map.touchZoomRotate.disableRotation();map.doubleClickZoom.enable();}
             lastLayout=key;
+            } finally { layoutOnly=false; }
         }
         const point=map.unproject([window.innerWidth*c.x,window.innerHeight*c.y]);
         return {serial:serial,revision:revision,lat:point.lat,lon:((point.lng+180)%360+360)%360-180,zoom:map.getZoom(),

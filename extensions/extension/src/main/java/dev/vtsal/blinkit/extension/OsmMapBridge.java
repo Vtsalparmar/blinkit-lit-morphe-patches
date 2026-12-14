@@ -59,6 +59,7 @@ public final class OsmMapBridge {
                 .append(" target=").append(s.legacyState!=null&&s.legacyState.target?1:0)
                 .append(" lock=").append(s.legacyState!=null&&s.lockedLegacy()?1:0)
                 .append(" mode=").append(s.directPreview?"browse":"nested");
+            if(s.kind==3&&s.legacyState!=null)out.append(" edit=").append(s.legacyState.editSurface?1:0).append(" native=").append(s.map!=null?1:0).append(" listener=").append(s.legacyState.modernListener?1:0).append(" disabled=").append(nativeReadOnly(s.legacyState)?1:0).append(" bind=").append(s.legacyState.editBindAttempts);
             if(s.directPreview)out.append(" labels=").append(s.reviewLabels).append(" mapErr=").append(s.reviewErrors).append(" styleErr=").append(s.reviewStyleErrors)
                 .append("\nsource ").append(s.reviewSource).append(" fallback=").append(s.reviewFallback);
         }
@@ -144,7 +145,9 @@ public final class OsmMapBridge {
         double lat, lon, zoom, chosenLat, chosenLon, chosenZoom;
         boolean target, chosen, dispatching, pending = true, touching, announced;
         boolean modernListener, modernEnabled=true, pageReadOnly;
-        boolean interactionKnown, reviewSurface;
+        boolean interactionKnown, reviewSurface, editSurface, pagePolicyKnown;
+        WeakReference<Object> configFragment, configAction, installedConfig;
+        int editBindAttempts;
         WeakReference<Object> pageModel;
         double markerLat=Double.NaN,markerLon=Double.NaN,explicitLat=Double.NaN,explicitLon=Double.NaN;
         int serial;
@@ -192,7 +195,7 @@ public final class OsmMapBridge {
                 Object old=s.pageModel==null?null:s.pageModel.get();
                 if(old!=model){
                     s.pageModel=new WeakReference<>(model);
-                    s.pageReadOnly=Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction"));
+                    s.pageReadOnly=Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction"));s.pagePolicyKnown=true;
                     // Native model b(ApiParams) can substitute current GPS for
                     // missing query values. A review must never show that fallback.
                     Object api=call(model,"n");
@@ -203,6 +206,7 @@ public final class OsmMapBridge {
                         s.target=false;s.chosen=false;s.pending=true;s.announced=false;s.serial++;
                         s.markerLat=Double.NaN;s.markerLon=Double.NaN;
                         s.explicitLat=Double.NaN;s.explicitLon=Double.NaN;s.reviewSurface=false;
+                        resetEditBinding(s);
                         Session active=s.session==null?null:s.session.get();
                         if(active!=null&&!active.closed){active.visible=false;active.web.setAlpha(0f);active.restoreShimmer();active.lastCamera="";active.lastFeatures="";active.sentSerial=-1;}
                     }
@@ -237,13 +241,14 @@ public final class OsmMapBridge {
                 Session active=s.session==null?null:s.session.get();
                 if(active!=null&&!active.closed)active.close();
                 s.target=false;s.chosen=false;s.pending=true;s.announced=false;
-                s.markerLat=Double.NaN;s.markerLon=Double.NaN;s.explicitLat=Double.NaN;s.explicitLon=Double.NaN;s.reviewSurface=false;s.serial++;
+                s.markerLat=Double.NaN;s.markerLon=Double.NaN;s.explicitLat=Double.NaN;s.explicitLon=Double.NaN;s.reviewSurface=false;s.serial++;resetEditBinding(s);
             }
             s.pageModel=new WeakReference<>(model);
-            s.pageReadOnly=Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction"));
+            s.pageReadOnly=Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction"));s.pagePolicyKnown=true;
             float zoom=(float)number(field(model,"zoomLevel"));
             if(CONFIG_ACTION.equals(type)){
                 configCalls++;reviewStage="config";
+                s.configFragment=new WeakReference<>(fragment);s.configAction=new WeakReference<>(action);s.editBindAttempts=0;
                 // The exact native draggableMarker is authoritative for the
                 // delivery pin. Do not guess from unrelated POI markers.
                 JSONArray point=marker(field(action,"draggableMarker"));
@@ -329,17 +334,17 @@ public final class OsmMapBridge {
         final View root;
         ActivityContext(View v){root=v;}
     }
-    private static boolean reviewHeading(View v,int depth){
+    private static boolean screenHeading(View v,int depth,String title){
         if(v==null||depth>40||!v.isShown())return false;
         if(v instanceof TextView){
             CharSequence t=((TextView)v).getText();
-            if(t!=null&&"Review your delivery pin".equalsIgnoreCase(t.toString().trim()))return true;
+            if(t!=null&&title.equalsIgnoreCase(t.toString().trim()))return true;
         }
         CharSequence d=v.getContentDescription();
-        if(d!=null&&"Review your delivery pin".equalsIgnoreCase(d.toString().trim()))return true;
+        if(d!=null&&title.equalsIgnoreCase(d.toString().trim()))return true;
         if(v instanceof ViewGroup){
             ViewGroup g=(ViewGroup)v;
-            for(int i=0;i<g.getChildCount();i++)if(reviewHeading(g.getChildAt(i),depth+1))return true;
+            for(int i=0;i<g.getChildCount();i++)if(screenHeading(g.getChildAt(i),depth+1))return true;
         }
         return false;
     }
@@ -353,7 +358,9 @@ public final class OsmMapBridge {
         if(!view.isAttachedToWindow()||!view.isShown())return false;
         ActivityContext activity=addressActivity(view);
         if(activity==null)return false;
-        boolean heading=reviewHeading(activity.root,0);
+        boolean heading=screenHeading(activity.root,0,"Review your delivery pin");
+        boolean edit=!heading&&screenHeading(activity.root,0,"Confirm location");
+        s.editSurface=edit;
         boolean pin=false;
         try{
             Object candidate=call(owner,"getDraggableMarkerView");
@@ -364,12 +371,55 @@ public final class OsmMapBridge {
         }catch(Exception ignored){}
         boolean locked=nativeMap==null||!s.modernListener||!s.modernEnabled;
         boolean marker=actual(s.markerLat,s.markerLon);
-        boolean next=OsmGeometry.previewSurface(heading,marker,locked,pin);
+        boolean next=OsmGeometry.previewSurface(heading,edit,marker,locked,pin);
         if(next==s.reviewSurface)return false;
         s.reviewSurface=next;
         s.pending=true;s.chosen=false;s.touching=false;s.announced=false;s.serial++;
         reviewStage=next?"review-surface":"interactive-surface";
         return true;
+    }
+    private static void resetEditBinding(LegacyState s){
+        s.configFragment=null;s.configAction=null;s.installedConfig=null;s.editBindAttempts=0;
+        s.interactionKnown=false;s.modernEnabled=true;s.modernListener=false;s.editSurface=false;
+    }
+    // The original config runnable installs BOTH setPinMarker and
+    // setDragListener only after BMapView.g becomes true. Rebind just those
+    // original UI methods on an explicitly editable page with a real config,
+    // never invoke the whole queued action or alter native policy/loaded flags.
+    private static void prepareModernEdit(Object owner,Object nativeMap){
+        LegacyState s=legacy(owner);
+        if(!s.editSurface||!s.pagePolicyKnown||nativeReadOnly(s)||nativeMap==null)return;
+        Object fragment=s.configFragment==null?null:s.configFragment.get();
+        Object action=s.configAction==null?null:s.configAction.get();
+        if(fragment==null||action==null||s.editBindAttempts>=3)return;
+        if(s.installedConfig!=null&&s.installedConfig.get()==action)return;
+        try{
+            if(field(field(fragment,"J1"),"d")!=owner)return;
+            Object model=call(fragment,"I4");
+            if(s.pageModel==null||s.pageModel.get()!=model||Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction")))return;
+            Object marker=field(action,"draggableMarker");
+            if(OsmMapBridge.marker(marker)==null)return;
+            Object currentListener=optionalField(owner,"d");
+            if(currentListener!=null&&optionalField(currentListener,"a")==fragment&&optionalField(currentListener,"b")==action){
+                s.modernListener=true;s.installedConfig=new WeakReference<>(action);return;
+            }
+            s.editBindAttempts++;
+            ClassLoader loader=owner.getClass().getClassLoader();
+            Class<?> markerType=Class.forName(MARKER_DATA,false,loader);
+            Class<?> listenerType=Class.forName("com.blinkit.commons.ui.ui.customviews.h",false,loader);
+            Class<?> concrete=Class.forName("com.blinkit.quickdelivery.ui.screens.address.map.views.i",false,loader);
+            java.lang.reflect.Constructor<?> ctor=concrete.getDeclaredConstructor(fragment.getClass(),action.getClass());
+            ctor.setAccessible(true);Object listener=ctor.newInstance(fragment,action);
+            Method pin=owner.getClass().getDeclaredMethod("setPinMarker",markerType);
+            Method bind=owner.getClass().getDeclaredMethod("setDragListener",listenerType);
+            pin.setAccessible(true);bind.setAccessible(true);
+            pin.invoke(owner,marker);
+            bind.invoke(owner,listener);
+            if(optionalField(owner,"d")==listener){
+                s.modernListener=true;s.installedConfig=new WeakReference<>(action);
+                reviewStage="edit-listener-bound";
+            }
+        }catch(Exception|LinkageError ignored){reviewStage="edit-bind-"+ignored.getClass().getSimpleName();}
     }
     public static void modernInteraction(Object owner,boolean enabled) {
         if(owner==null)return;
@@ -484,7 +534,7 @@ public final class OsmMapBridge {
                 // A locked review is a separate preview, not a GoogleMap overlay.
                 // AddressMapView is a verified FrameLayout with the whole map area.
                 // Its address details, toolbar and save action are outside it.
-                if(kind==3)refreshPreviewMode(owner,current);
+                if(kind==3){refreshPreviewMode(owner,current);prepareModernEdit(owner,current);}
                 if(kind==3 && owner instanceof FrameLayout && readOnly(legacy(owner))){
                     container=owner;current=null;
                 }
@@ -1164,6 +1214,7 @@ public final class OsmMapBridge {
                 Object nativeMap=null;
                 try{nativeMap=call(owner,"getGoogleMapForProjection");}catch(Exception ignored){}
                 refreshPreviewMode(owner,nativeMap);
+                prepareModernEdit(owner,nativeMap);
                 if(directPreview!=readOnly(legacyState)){
                     // Schedule the correct parent/nested surface; do not render
                     // on the obsolete surface while its replacement attaches.

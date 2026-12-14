@@ -24,6 +24,19 @@ Code inspection identified an alpha/visibility mismatch when a hidden view becam
 
 The automated JavaScript test uses a mock renderer: it exercises loading state, camera target, layout-only changes, movement and WebGL context loss, but cannot validate Android WebView lifecycle or real Blinkit API responses. Device test repeat: search, pan/zoom, switch between multiple saved addresses, return from another screen, background/resume the app, then review the delivery pin. Confirm only if the visual pin matches the intended address. Do not publish screenshots containing private address or recipient information.
 
+## Fifth candidate: saved addresses and map model coverage
+
+Reported: existing saved addresses do not render consistently; Review your delivery pin shows a gray map area. New address selection had already rendered, searched, and resolved a real locality on device. The gray review view's exact runtime renderer is still unconfirmed: the server-driven UI payload was not available. The original APK contains a PreviewPinView image-based marker info-window, but this alone does not prove that it is the review page.
+
+Static audit of original 18.44.0 DEX and binary layouts identified additional map paths: MapSnippetVH.setData(MapSnippetData) supplies MapData plus its own draggableMarker; BMapView.setData(MapData) can retain models even before a Google map is ready; CrystalMapFragment uses a separate platform fragment; AddressMapView has a separate server-driven camera and drag-listener flow; MapFragment handles legacy new/saved addresses. Chat SDK also has separate map classes and was not modified in this candidate.
+
+Changes:
+- Capture map/snippet bind parameters directly, use genuine marker and route coordinates independently of the GoogleMap-ready callback. The native fixed snippet pin is aligned to its actual screen position when visible. No synthetic location or route data.
+- Address selection uses the actual original layout's pin_marker and guide_view anchor; reset legacy state when the view changes, seed from the actual saved address or original V1 location, and retain the coordinate-confirmation guard. It can attach before native map readiness.
+- Integrate the separate AddressMapView camera commands g/c, marker bind, listener and interaction setting. Scope the two native camera read replacements to this class and return the independent camera during the original idle callback only. Modern independent gestures require the native map/listener to be available; the original server-driven action and validation remain in place.
+- Support both encoded polyline and verified Coordinates(latitude, longitude) lists; avoid using a stale native camera for an empty bound map model. Improve renderer reattachment and teardown. No credentials, user configuration or private addresses are added.
+- These are source-level fixes; all address flows (especially modern confirmation), the review widget, tracking and map overlays still require actual device verification. No guarantee of coverage of opaque server-generated image maps. Do not save an address unless its pin and displayed locality agree.
+
 ## Test-only failure indicators
 
 After ten seconds without visible tiles, the attached map may display a small non-sensitive diagnostic: OSM-01 (local document not loaded), OSM-02 (native camera or projection unavailable), OSM-03 (JavaScript renderer unavailable), OSM-04 (renderer initialized but not ready to display). These identify stages, not definitive underlying causes. If no indicator or attribution appears, the renderer may not have attached. No coordinates or credentials are logged by this diagnostic.

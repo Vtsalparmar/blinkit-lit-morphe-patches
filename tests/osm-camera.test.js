@@ -22,6 +22,7 @@ class MockMap {
     getLayer(id){return this.layers?.[id];}
     getStyle(){return {layers:[{type:"symbol",id:"example",layout:{"text-field":["get","name"],"text-font":["Noto Sans Regular"],"icon-image":"example"}}]};}
     setLayoutProperty(){}
+    queryRenderedFeatures(){return [{},{},{}];}
     resize(){this.resizeCount=(this.resizeCount||0)+1;}
     jumpTo(c){if(c.center)this.center=c.center;if(c.zoom!==undefined)this.zoom=c.zoom;this.callbacks.moveend?.();}
     getCenter(){return this.center;}
@@ -85,6 +86,9 @@ instance.addSource('openmaptiles',{data:null});
 instance.callbacks.load();
 instance.callbacks.idle();
 assert.equal(review.settled(),true);
+assert.equal(review.reviewStats().labels,3);
+instance.callbacks.error();
+assert.equal(review.reviewStats().errors,1);
 assert.equal(marker.point.join(','),'73,23');
 assert.ok(instance.getLayer('vts-review-roads'));
 assert.ok(instance.getLayer('vts-review-places'));

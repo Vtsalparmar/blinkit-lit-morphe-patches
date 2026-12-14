@@ -49,6 +49,11 @@ private const val SNIPPET = "Lcom/blinkit/commons/ui/ui/snippets/mapSnippet/MapS
 private const val SNIPPET_DATA = "Lcom/blinkit/commons/ui/ui/snippets/mapSnippet/MapSnippetData;"
 private const val MODERN = "Lcom/blinkit/commons/ui/ui/customviews/AddressMapView;"
 private const val MARKER = "Lcom/blinkit/commons/ui/base/data/MarkerData;"
+private const val ADDRESS_CW = "Lcom/blinkit/quickdelivery/ui/screens/address/map/views/AddressMapCwFragment;"
+private object AddressPageBind : Fingerprint(definingClass = ADDRESS_CW, name = "A4",
+    parameters = listOf("Landroid/os/Bundle;"), returnType = "V")
+private object AddressPageChildren : Fingerprint(definingClass = ADDRESS_CW, name = "t4",
+    parameters = listOf("Landroid/os/Bundle;"), returnType = "V")
 private object ModernMove : Fingerprint(definingClass = MODERN, name = "g",
     parameters = listOf("Ljava/lang/Double;", "Ljava/lang/Double;", "F"), returnType = "V")
 private object ModernMoveWithAction : Fingerprint(definingClass = MODERN, name = "c",
@@ -236,6 +241,15 @@ val openStreetMap = patch(
             :stock_modern_idle
             nop
         """.trimIndent())
+        // The saved-address review can be initialized entirely by the
+        // parent page model, without an independent MoveToMapCoordinate action.
+        // A4 has a live view binding, t4 installs AddressDetailsCwFragment.
+        val page = AddressPageBind.method
+        check(page.accessFlags == 0x11 && page.implementation?.registerCount == 9)
+        page.addInstructions(0, "invoke-static/range {p0 .. p0}, $BRIDGE->bindAddressPage(Ljava/lang/Object;)V")
+        val children = AddressPageChildren.method
+        check(children.accessFlags == 0x11 && children.implementation?.registerCount == 9)
+        children.addInstructions(0, "invoke-static/range {p0 .. p0}, $BRIDGE->bindAddressPage(Ljava/lang/Object;)V")
         OsmAssets.install()
     }
 }

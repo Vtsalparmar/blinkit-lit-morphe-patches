@@ -37,6 +37,14 @@ Changes:
 - Support both encoded polyline and verified Coordinates(latitude, longitude) lists; avoid using a stale native camera for an empty bound map model. Improve renderer reattachment and teardown. No credentials, user configuration or private addresses are added.
 - These are source-level fixes; all address flows (especially modern confirmation), the review widget, tracking and map overlays still require actual device verification. No guarantee of coverage of opaque server-generated image maps. Do not save an address unless its pin and displayed locality agree.
 
+## Sixth candidate: saved-address loading placeholder
+
+The tester's Review your delivery pin screenshot was still a solid gray map region. Pixel analysis found the dominant map-area RGB value #596378. Original binary layout layout_b_map_view.xml contains a full-size sibling View with id shimmer, translationZ, and background color sushi_grey_200. Original resource table resolves that color to #596378 in night mode and #e6e9ef in default mode. The Google map-loaded listener b.a posts gms/c.run, whose relevant switch branch calls binding.d.setVisibility(8). This is strong evidence that the screenshot shows the stock map loading placeholder. Runtime confirmation still requires a device.
+
+The old bridge inserted WebView inside MapView, below this sibling, and did not clear it. This candidate hides only the exact BMapView shimmer view after its OSM renderer reports ready; restores the previous visible state on renderer teardown/failure if it is still hidden by the bridge. It does not fake Google's map-loaded callback or alter native address validation.
+
+The original AddressMapCwFragment A4 and t4 also access binding J1.d (AddressMapView); I4 returns AddressMapFragmentModel with actual latitude, longitude, zoomLevel and shouldDisableMapInteraction. The candidate hooks these two parent page lifecycle paths and seeds the renderer from this actual page model, without requiring a native search/move callback. Explicitly read-only pages can render a fixed map centered on their own coordinate even without a draggable pin. The generic marker is used only when the native pin is absent; no location is invented. Model replacement invalidates the previous selection. This is a targeted candidate, not a confirmed device fix. The exact runtime screen and interaction flag still need verification, as does real order tracking.
+
 ## Test-only failure indicators
 
 After ten seconds without visible tiles, the attached map may display a small non-sensitive diagnostic: OSM-01 (local document not loaded), OSM-02 (native camera or projection unavailable), OSM-03 (JavaScript renderer unavailable), OSM-04 (renderer initialized but not ready to display). These identify stages, not definitive underlying causes. If no indicator or attribution appears, the renderer may not have attached. No coordinates or credentials are logged by this diagnostic.

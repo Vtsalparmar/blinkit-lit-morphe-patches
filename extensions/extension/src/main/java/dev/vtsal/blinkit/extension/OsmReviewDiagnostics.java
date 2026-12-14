@@ -96,12 +96,13 @@ public final class OsmReviewDiagnostics {
     private static void scan(Activity a){
         View root=a.getWindow().getDecorView();
         if(!(root instanceof FrameLayout)){removeAll();return;}
+        if(!"com.blinkit.quickdelivery.ui.screens.address.map.views.AddressMapCwActivity".equals(a.getClass().getName())){removeAll();return;}
         ensureTrigger(a,(FrameLayout)root);
-        if(!manual&&!heading(root)){removePanel();return;}
+        if(!manual){removePanel();return;}
         int[] pos=new int[2];root.getLocationOnScreen(pos);
         ArrayList<String> hits=new ArrayList<>(),center=new ArrayList<>();
         collect(root,hits,center,pos[0]+root.getWidth()/2,pos[1]+root.getHeight()*2/5,0);
-        StringBuilder report=new StringBuilder("OSM REVIEW TRACE 12\n").append(a.getClass().getSimpleName()).append('\n');
+        StringBuilder report=new StringBuilder("OSM REVIEW TRACE 13\n").append(a.getClass().getSimpleName()).append('\n');
         report.append(OsmMapBridge.reviewTrace()).append("\nMap views: ").append(hits.size()).append('\n');
         for(String h:hits)report.append(h).append('\n');
         report.append("Center stack:\n");

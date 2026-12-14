@@ -2,7 +2,7 @@
 (function () {
     'use strict';
     let map = null, data = {markers:[],lines:[]}, hasTiles = false, fatal = false;
-    let independent=false, serial=-1, revision=0, lastLayout='', layoutOnly=false;
+    let independent=false, serial=-1, revision=0, lastLayout='', layoutOnly=false, preview=false;
     function applyFeatures() {
         if (!map || !map.getSource('vts-data')) return;
         const features = [];
@@ -18,10 +18,16 @@
         const x=(c.x-.5)*window.innerWidth*2, y=(c.y-.5)*window.innerHeight*2;
         return {left:Math.max(0,x),right:Math.max(0,-x),top:Math.max(0,y),bottom:Math.max(0,-y)};
     }
+    function placeAttribution(c) {
+        const a=document.getElementById('attribution');
+        if(!a)return;
+        a.style.top=preview?'4px':'auto';
+        a.style.bottom=preview?'auto':(padding(c).bottom+4)+'px';
+    }
     function camera(c) {
         if (fatal || !Array.isArray(c.center) || !Number.isFinite(c.zoom)) return;
-        const attribution=document.getElementById('attribution');
-        if(attribution) attribution.style.bottom=(padding(c).bottom+4)+'px';
+        preview=c.preview===true;
+        placeAttribution(c);
         const options={center:c.center,zoom:Math.max(0,Math.min(24,c.zoom)),bearing:c.bearing,pitch:0,padding:padding(c)};
         independent = Number.isInteger(c.serial);
         if (independent) serial=c.serial;
@@ -56,8 +62,7 @@
         if (!independent || !map) return null;
         const key=[c.x,c.y,window.innerWidth,window.innerHeight,c.locked].join('/');
         if(key!==lastLayout) {
-            const attribution=document.getElementById('attribution');
-            if(attribution) attribution.style.bottom=(padding(c).bottom+4)+'px';
+            placeAttribution(c);
             layoutOnly=true;
             try {
             map.resize();

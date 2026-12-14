@@ -16,6 +16,15 @@ public class OsmGeometryTest {
         check(OsmGeometry.decodePolyline("_")==null);
         check(OsmGeometry.decodePolyline("!") == null);
         check(OsmGeometry.decodePolyline("") == null);
-        System.out.println("OSM geometry checks passed");
+        double[] explicit=OsmGeometry.explicitCoordinate(java.util.Map.of("latitude","20.1","longitude",73.2));
+        check(explicit!=null&&explicit[0]==20.1&&explicit[1]==73.2);
+        check(OsmGeometry.explicitCoordinate(java.util.Map.of("latitude",20.1))==null);
+        check(OsmGeometry.explicitCoordinate(java.util.Map.of("longitude",73.2))==null);
+        check(OsmGeometry.explicitCoordinate(java.util.Map.of("latitude","NaN","longitude",73.2))==null);
+        check(OsmGeometry.explicitCoordinate(java.util.Map.of("latitude",0,"longitude",0))==null);
+        check(OsmGeometry.explicitCoordinate(java.util.Map.of("latitude",100,"longitude",73))==null);
+        check(OsmGeometry.explicitCoordinate(java.util.Map.of("latitude",true,"longitude",73))==null);
+        check(OsmGeometry.explicitCoordinate(null)==null);
+        System.out.println("OSM geometry and explicit address coordinate checks passed");
     }
 }

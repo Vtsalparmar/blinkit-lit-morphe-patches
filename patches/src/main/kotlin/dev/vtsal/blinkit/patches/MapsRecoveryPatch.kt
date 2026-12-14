@@ -18,15 +18,15 @@ private val mapsTarget = Compatibility(
 @Suppress("unused")
 val restoreMapsWithOwnKey = patch(
     name = "Restore maps with your own API key",
-    description = "Uses your authorized Google Maps SDK for Android key to help restore maps after re-signing.",
-    default = false
+    description = "Uses your authorized Google Maps SDK for Android key. Leave the key blank to keep the original configuration.",
+    default = true
 ) {
     compatibleWith(mapsTarget)
     val mapsKey by stringOption(
         key = "mapsApiKey",
         title = "Google Maps API key",
-        description = "Use your own Maps SDK for Android key. Restrict it to the patched app package and Morphe signing SHA-1. Billing must be enabled. Do not share the key.",
-        required = true
+        description = "Use your own Maps SDK for Android key. Restrict it to the patched app package and Morphe signing SHA-1. Billing must be enabled. Leave blank to skip key replacement. Do not share the key.",
+        required = false
     )
     execute {
         document("AndroidManifest.xml").use { MapsManifestPolicy.replace(it, mapsKey) }
@@ -36,8 +36,8 @@ val restoreMapsWithOwnKey = patch(
 @Suppress("unused")
 val mapsDiagnosticControl = patch(
     name = "Maps diagnostic control",
-    description = "Test repackaging and signing without changing app features. Select only this patch for diagnosis.",
-    default = false
+    description = "Validates the Maps manifest without changing app features. For isolated diagnosis, select only this patch.",
+    default = true
 ) {
     compatibleWith(mapsTarget)
     execute {

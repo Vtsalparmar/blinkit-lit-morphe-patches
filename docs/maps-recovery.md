@@ -1,29 +1,21 @@
-# Maps recovery candidate — issue #1
+# Maps compatibility candidate — issue #1
 
-Original APKM 18.44.0 / 280180440 / ARM64 has SHA-256 d433a0655859ad21a3cdd37d34ccfc6a52541c5b4a01733a3453b41897d83c04. Its application manifest contains com.google.android.geo.API_KEY as a resource reference. Google Maps MapView is present in DEX. No original API key value is recorded here.
+The original Blinkit 18.44.0 (build 280180440) APKM has SHA-256 d433a0655859ad21a3cdd37d34ccfc6a52541c5b4a01733a3453b41897d83c04. The manifest declares com.google.android.geo.API_KEY as a reference to the default string maps_api_key. Internet and coarse/fine location permissions are present. Google Maps SDK is present. No original key value is recorded here.
 
-The stock app works on a tester's device; patched address map is blank even with location enabled. Delivery map also reported missing on another device. These observations do not establish the exact cause without logs or controlled tests.
+Stock maps work on the tester's device. Patched address maps remain blank with location permission and GPS enabled. Another tester reported blank delivery tracking. The cause has not been isolated.
 
 ## Candidate
 
-- Maps diagnostic control: select only this patch to isolate repackaging/signing without feature hooks.
-- Restore maps with your own API key: selected by default, changes only the exact application-level Maps metadata value. Supply an authorized key from your own Google Cloud project. Blank or unset leaves the original key untouched and patching can proceed. Both new patches are selected by default; deselect the other 15 patches for diagnostic-only testing.
+- Preserve map configuration: enabled by default, no user options. Resolve the original default string into the existing Maps manifest metadata, avoiding resource-reference dependence for the SDK. The original key is neither changed nor bundled in source; it remains subject to Google authorization. Unexpected resource or manifest formats are left unchanged.
 - Earlier history-sync isolation: background sync only while HomeActivity is resumed.
+- Removed the custom key and diagnostic-control patches from this candidate.
 
-## Key configuration
+This is a local resource compatibility mitigation, not a confirmed repair of Maps authorization. The Maps SDK may reject a re-signed app because of the package and certificate restrictions configured by the API project owner. A patch does not change those server-side restrictions.
 
-Follow https://developers.google.com/maps/documentation/android-sdk/get-api-key. Enable Maps SDK for Android, configure billing and restrict the key to the patched package (com.grofers.customerapp) and the SHA-1 certificate of the actual Morphe-signed APK. Restrict the API to Maps SDK for Android. Do not publish the key or a patched APK with your key. Billing charges may apply; set quotas and billing alerts. The key is embedded in the patched APK and is not a secret against APK inspection. Never use third-party keys or share your signing private key. No key is bundled here.
+## Verification
 
-## Test matrix
+Compare original and candidate using the same device/network/location. If still blank, a redacted logcat error from Google Maps Android API and the actual patched manifest/resource comparison are required before further changes. Never publish a key, signing private key, location, order details, tokens, or full unredacted logs. Google troubleshooting: https://developers.google.com/maps/faq
 
-1. Original app: address map with location enabled.
-2. Diagnostic control only: same screen and manually selected locality. Use the same Morphe keystore for every patched test.
-3. Own Maps key patch only: repeat.
-4. Own Maps key plus all existing 14 patches: repeat and check app navigation, cart, Insights and order history.
-5. Delivery tracking: volunteer test on a real existing order; do not place an order solely for this test.
+An independent map renderer with a licensed tile service is a possible separate engineering project, not part of this candidate. It must preserve camera, marker and address selection callbacks, and delivery tracking behaviour. Do not use third-party credentials.
 
-If blank, capture only redacted Google Maps Android API logcat lines (Authorization failure, API not enabled, network error, etc.). Do not publish API keys, addresses, coordinates, phone numbers, order IDs, tokens or full logs.
-
-If the authorized key works in case 3 but fails in case 4, bisect the feature patches. If both fail, inspect actual patched manifest/resource integrity and Maps initialization; this candidate does not change server-side order tracking, replace the map SDK, or bypass authorization.
-
-Candidate only: no stable release or issue closure until validated.
+Candidate only; no stable release or issue closure until validated.

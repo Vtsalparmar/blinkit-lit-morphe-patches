@@ -27,8 +27,8 @@ public final class OsmGeometry {
         if(!Double.isFinite(nativeZoom)||nativeZoom<3||nativeZoom>24)return 16;
         return Math.max(14.5,Math.min(16.5,nativeZoom-1));
     }
-    public static boolean previewSurface(boolean reviewHeading,boolean configMarker,boolean nativeLocked,boolean pinAnchor) {
-        return reviewHeading||(configMarker&&nativeLocked&&!pinAnchor);
+    public static boolean previewSurface(boolean reviewHeading,boolean editHeading,boolean configMarker,boolean nativeLocked,boolean pinAnchor) {
+        return reviewHeading||(!editHeading&&configMarker&&nativeLocked&&!pinAnchor);
     }
     public static boolean valid(double lat, double lon) {
         return Double.isFinite(lat) && Double.isFinite(lon) &&

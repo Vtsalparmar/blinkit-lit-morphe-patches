@@ -1,0 +1,47 @@
+package dev.vtsal.blinkit.extension;
+
+import java.util.ArrayList;
+
+public final class OsmGeometry {
+    private OsmGeometry() {}
+    public static boolean valid(double lat, double lon) {
+        return Double.isFinite(lat) && Double.isFinite(lon) &&
+            lat >= -85.05112878 && lat <= 85.05112878 && lon >= -180 && lon <= 180;
+    }
+    public static double wrapLongitude(double lon) {
+        return ((lon + 180) % 360 + 360) % 360 - 180;
+    }
+    public static double mapLibreZoom(double distance, double density, double delta) {
+        if (!Double.isFinite(distance) || distance < 4 || density <= 0 || delta <= 0) return Double.NaN;
+        return Math.log(distance * 360 / (density * delta * 512)) / Math.log(2);
+    }
+    // Standard encoded polyline (E5), bounded and fail-closed on invalid data.
+    public static double[][] decodePolyline(String encoded) {
+        if (encoded == null || encoded.isEmpty() || encoded.length() > 160000) return null;
+        int[] at = {0};
+        long lat = 0, lon = 0;
+        ArrayList<double[]> result = new ArrayList<>();
+        try {
+            while (at[0] < encoded.length()) {
+                if (result.size() >= 10000) return null;
+                lat += component(encoded, at);
+                lon += component(encoded, at);
+                double a = lat / 100000.0, b = lon / 100000.0;
+                if (!valid(a, b)) return null;
+                result.add(new double[]{a,b});
+            }
+        } catch (IllegalArgumentException ex) { return null; }
+        return result.size() < 2 ? null : result.toArray(new double[0][]);
+    }
+    private static long component(String s, int[] at) {
+        long result = 0;
+        for (int shift = 0; shift <= 30; shift += 5) {
+            if (at[0] >= s.length()) throw new IllegalArgumentException();
+            int c = s.charAt(at[0]++) - 63;
+            if (c < 0 || c > 63) throw new IllegalArgumentException();
+            result |= (long)(c & 31) << shift;
+            if ((c & 32) == 0) return (result & 1) != 0 ? ~(result >> 1) : result >> 1;
+        }
+        throw new IllegalArgumentException();
+    }
+}

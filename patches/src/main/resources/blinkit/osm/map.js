@@ -61,7 +61,7 @@
     }
     function poiText(p){return actualName(p)||(Object.hasOwn(categories,p?.subclass)?categories[p.subclass]:'')||(Object.hasOwn(categories,p?.class)?categories[p.class]:'');}
     function reviewLabels(){
-        if(!preview||!map.getSource('openmaptiles'))return;
+        if(!(preview||independent)||!map.getSource('openmaptiles'))return;
         const style=map.getStyle();
         const named=nonempty(nameKeys);
         const poi=['case',['!=',named,''],named,categoryExpr()];

@@ -117,6 +117,7 @@ public final class OsmMapBridge {
         double lat, lon, zoom, chosenLat, chosenLon, chosenZoom;
         boolean target, chosen, dispatching, pending = true, touching, announced;
         boolean modernListener, modernEnabled=true, pageReadOnly;
+        boolean interactionKnown;
         WeakReference<Object> pageModel;
         int serial;
         WeakReference<Session> session;
@@ -170,7 +171,7 @@ public final class OsmMapBridge {
                         Session active=s.session==null?null:s.session.get();
                         if(active!=null&&!active.closed){active.visible=false;active.web.setAlpha(0f);active.restoreShimmer();}
                     }
-                    if((!s.target||s.pageReadOnly) && actual(lat,lon))setModernTarget(owner,lat,lon,zoom);
+                    if((!s.target||readOnly(s)) && actual(lat,lon))setModernTarget(owner,lat,lon,zoom);
                     Log.i(TAG,s.pageReadOnly?"Read-only address page bound":"Interactive address page bound");
                 }
                 schedule(owner,null,3,0);
@@ -192,9 +193,9 @@ public final class OsmMapBridge {
     public static void modernPin(Object owner,Object markerData) {
         if(owner==null)return;
         LegacyState s=legacy(owner);
-        if(!s.target){
-            JSONArray p=marker(markerData);
-            if(p!=null)setModernTarget(owner,p.optDouble(1),p.optDouble(0),18f);
+        JSONArray p=marker(markerData);
+        if(p!=null&&(!s.target||readOnly(s))){
+            setModernTarget(owner,p.optDouble(1),p.optDouble(0),s.target?(float)s.zoom:18f);
         }
         schedule(owner,null,3,0);
     }
@@ -205,13 +206,19 @@ public final class OsmMapBridge {
         if(!was&&s.modernListener){s.announced=true;s.pending=true;}
         schedule(owner,null,3,0);
     }
+    private static boolean readOnly(LegacyState s) {
+        return s.pageReadOnly || (s.interactionKnown && !s.modernEnabled);
+    }
     public static void modernInteraction(Object owner,boolean enabled) {
-        if(owner!=null)legacy(owner).modernEnabled=enabled;
+        if(owner==null)return;
+        LegacyState s=legacy(owner);
+        s.modernEnabled=enabled;s.interactionKnown=true;
+        schedule(owner,null,3,0);
     }
     public static boolean suppressModernIdle(Object owner) {
         LegacyState s=LEGACY.get(owner);
         Session active=s==null||s.session==null?null:s.session.get();
-        return active!=null&&!active.closed&&active.kind==3&&active.visible&&s.target&&!s.pageReadOnly&&!s.dispatching;
+        return active!=null&&!active.closed&&active.kind==3&&active.visible&&s.target&&!readOnly(s)&&!s.dispatching;
     }
     public static Object modernCameraForMap(Object map) {
         if(map==null)return null;
@@ -311,6 +318,12 @@ public final class OsmMapBridge {
                 if(current==null && kind!=2)current=map;
                 Object container = kind == 1 ? ((Fragment) owner).getView() :
                     kind==3&&owner instanceof View?findMapView((View)owner):optionalField(owner, kind == 2 ? "b2" : "d");
+                // A locked review is a separate preview, not a GoogleMap overlay.
+                // AddressMapView is a verified FrameLayout with the whole map area.
+                // Its address details, toolbar and save action are outside it.
+                if(kind==3 && owner instanceof FrameLayout && readOnly(legacy(owner))){
+                    container=owner;current=null;
+                }
                 if(kind==3&&current!=null)MODERN_NATIVE.put(current,new WeakReference<>(owner));
                 if(kind==0 && !(container instanceof FrameLayout) && owner instanceof View)container=findMapView((View)owner);
                 // Read-only maps may render directly from their models before
@@ -322,7 +335,18 @@ public final class OsmMapBridge {
                     return;
                 }
                 FrameLayout frame = (FrameLayout) container;
-                if (kind != 1 && !MAP_VIEW.equals(frame.getClass().getName())) return;
+                if (kind != 1 && !MAP_VIEW.equals(frame.getClass().getName()) &&
+                    !(kind==3 && frame==owner && readOnly(legacy(owner)))) return;
+                if(kind==3){
+                    LegacyState state=legacy(owner);
+                    Session active=state.session==null?null:state.session.get();
+                    if(active!=null&&!active.closed&&active.frame!=frame){
+                        active.close();
+                        // Disarm the watcher for an obsolete nested/parent surface.
+                        Attachment old=ATTACHMENTS.remove(active.frame);
+                        if(old!=null)active.frame.removeOnAttachStateChangeListener(old);
+                    }
+                }
                 watch(frame,owner,current,kind);
                 if (!frame.isAttachedToWindow()) return;
                 if (frame.getWidth() == 0 || frame.getHeight() == 0) {
@@ -456,6 +480,7 @@ public final class OsmMapBridge {
         final FrameLayout frame;
         final Object owner, map;
         final int kind;
+        final boolean directPreview;
         final PassiveWebView web;
         final TextView status;
         final long started = android.os.SystemClock.uptimeMillis();
@@ -498,6 +523,7 @@ public final class OsmMapBridge {
         JSONObject cachedFeatures;
         Session(FrameLayout f, Object o, Object m, int type) throws ReflectiveOperationException {
             frame = f; owner = o; map = m; kind = type;
+            directPreview=type==3 && f==o;
             getCamera = map==null?null:map.getClass().getMethod("h");
             getProjection = map==null?null:map.getClass().getMethod("i");
             legacyState = type >= 2 ? legacy(o) : null;
@@ -567,9 +593,15 @@ public final class OsmMapBridge {
                     }
                 });
                 frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
+                if(directPreview){
+                    // Cover only the map surface. Native address controls are
+                    // siblings of AddressMapView and remain unaffected.
+                    web.setElevation(16*frame.getResources().getDisplayMetrics().density);
+                }
                 FrameLayout.LayoutParams badge = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
                 badge.setMargins(4, 4, 4, 4);
                 frame.addView(status, badge);
+                if(directPreview)status.setElevation(17*frame.getResources().getDisplayMetrics().density);
                 frame.addOnAttachStateChangeListener(this);
                 web.loadUrl(ORIGIN + "index.html");
                 frame.post(this);
@@ -734,13 +766,13 @@ public final class OsmMapBridge {
         }
 
         boolean lockedLegacy() {
-            if(kind==3)return legacyState.pageReadOnly||map==null||!legacyState.modernListener||!legacyState.modernEnabled;
+            if(kind==3)return directPreview||readOnly(legacyState)||map==null||!legacyState.modernListener||!legacyState.modernEnabled;
             return Boolean.TRUE.equals(optionalField(owner,"R1"));
         }
         private void legacyCallback(boolean idle) {
             LegacyState s = legacyState;
             try {
-                if(kind==3&&(s.pageReadOnly||map==null||!s.modernListener))return;
+                if(kind==3&&(directPreview||readOnly(s)||map==null||!s.modernListener))return;
                 Class<?> callback = Class.forName(kind==3?"com.blinkit.commons.ui.ui.customviews.e":"com.blinkit.consumerapp.ui.screens.address.map.h", false, owner.getClass().getClassLoader());
                 java.lang.reflect.Constructor<?> constructor=callback.getDeclaredConstructor(owner.getClass());
                 constructor.setAccessible(true);
@@ -767,6 +799,7 @@ public final class OsmMapBridge {
         // to choose its geographic position. Keep the existing UI's padding.
         private boolean legacyAnchor() {
             if(kind==3){
+                if(directPreview){nativePinVisible=false;pinX=.5;pinY=.5;return true;}
                 try{
                     Object pin=call(owner,"getDraggableMarkerView");
                     nativePinVisible=pin instanceof View && ((View)pin).isShown();
@@ -777,7 +810,7 @@ public final class OsmMapBridge {
                 }catch(Exception ignored){}
                 // Read-only preview has no draggable pin view by design.
                 // Center on the page model coordinate, and draw a map marker.
-                if(legacyState.pageReadOnly){pinX=.5;pinY=.5;return true;}
+                if(readOnly(legacyState)){pinX=.5;pinY=.5;return true;}
                 return false;
             }
             // map_fragment.xml constrains the fixed pin to the guide view.
@@ -833,7 +866,7 @@ public final class OsmMapBridge {
                         .put("x",pinX).put("y",pinY).put("interactive",!lockedLegacy())
                         .put("serial",request);
                     command += "window.vtsMap.camera(" + target + ");";
-                    if(s.pageReadOnly){
+                    if(directPreview||readOnly(s)){
                         JSONObject fixed=new JSONObject().put("markers",nativePinVisible?new JSONArray():new JSONArray().put(coordinate(s.lat,s.lon))).put("lines",new JSONArray());
                         command += "window.vtsMap.features(" + fixed + ");";
                     }
@@ -877,7 +910,7 @@ public final class OsmMapBridge {
                         boolean notify = changed || seenRevision != revision || s.announced;
                         s.chosenLat=lat; s.chosenLon=lon; s.chosenZoom=zoom;
                         s.chosen=true; s.pending=false; s.announced=false; seenRevision=revision;
-                        if (notify && !s.pageReadOnly) legacyCallback(true);
+                        if (notify && !directPreview && !readOnly(s)) legacyCallback(true);
                     } catch (Exception ignored) { phase="OSM-03"; sentSerial=-1; }
                 });
             } catch (Exception | LinkageError ignored) { pending=false; phase="OSM-02"; }
@@ -956,14 +989,14 @@ public final class OsmMapBridge {
             if(visible && frame.isShown())updateShimmer(true);else restoreShimmer();
             // Keep the basemap above any native renderer child added after attach.
             // Only reorder children INSIDE the map container, never app controls.
-            if(visible && MAP_VIEW.equals(frame.getClass().getName()) && frame.isShown() && frame.getChildCount()>0){
+            if(visible && (directPreview||MAP_VIEW.equals(frame.getClass().getName())) && frame.isShown() && frame.getChildCount()>0){
                 View top=frame.getChildAt(frame.getChildCount()-1);
                 if(top!=web&&top!=status){web.bringToFront();status.bringToFront();}
             }
             // Visible, non-sensitive test diagnostic only after a prolonged failure.
             boolean showFailure = !visible && frame.isShown() &&
                 android.os.SystemClock.uptimeMillis() - started >= 10000;
-            status.setText("Map unavailable · " + phase);
+            status.setText("Map unavailable · " + (directPreview?"Review · ":"") + phase);
             status.setVisibility(showFailure ? View.VISIBLE : View.GONE);
             frame.postDelayed(this, 180);
         }

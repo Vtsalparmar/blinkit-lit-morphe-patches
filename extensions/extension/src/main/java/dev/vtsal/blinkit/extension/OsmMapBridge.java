@@ -50,37 +50,55 @@ public final class OsmMapBridge {
     private OsmMapBridge() {}
 
     public static void attachView(Object owner, Object map) {
-        schedule(owner, map, false, 0);
+        schedule(owner, map, 0, 0);
     }
 
     public static void attachFragment(Object owner, Object map) {
-        schedule(owner, map, true, 0);
+        schedule(owner, map, 1, 0);
     }
 
-    private static void schedule(Object owner, Object map, boolean fragment, int attempt) {
-        if (owner == null || map == null) return;
+    public static void attachLegacy(Object owner, Object map) {
+        schedule(owner, map, 2, 0);
+    }
+
+    public static void observeLegacy(Object owner) {
+        schedule(owner, null, 2, 0);
+    }
+
+    private static void schedule(Object owner, Object map, int kind, int attempt) {
+        if (owner == null || (map == null && kind != 2)) return;
         MAIN.postDelayed(() -> {
             try {
-                Object container = fragment ? ((Fragment) owner).getView() : field(owner, "d");
+                Object current = kind == 2 ? optionalField(owner, "T1") : map;
+                Object container = kind == 1 ? ((Fragment) owner).getView() :
+                    optionalField(owner, kind == 2 ? "b2" : "d");
+                if (current == null) {
+                    if (attempt < 40) schedule(owner, map, kind, attempt + 1);
+                    else Log.w(TAG, "Native map-ready callback not available");
+                    return;
+                }
                 if (!(container instanceof FrameLayout)) {
-                    if (attempt < 8) schedule(owner, map, fragment, attempt + 1);
+                    if (attempt < 40) schedule(owner, map, kind, attempt + 1);
+                    else Log.w(TAG, "Native map container unavailable");
                     return;
                 }
                 FrameLayout frame = (FrameLayout) container;
-                if (!fragment && !MAP_VIEW.equals(frame.getClass().getName())) return;
+                if (kind != 1 && !MAP_VIEW.equals(frame.getClass().getName())) return;
                 if (!frame.isAttachedToWindow() || frame.getWidth() == 0 || frame.getHeight() == 0) {
-                    if (attempt < 8) schedule(owner, map, fragment, attempt + 1);
+                    if (attempt < 40) schedule(owner, map, kind, attempt + 1);
+                    else Log.w(TAG, "Native map container unavailable");
                     return;
                 }
                 WeakReference<Session> ref = SESSIONS.get(frame);
                 Session previous = ref == null ? null : ref.get();
                 if (previous != null) {
-                    if (previous.map == map && !previous.closed) return;
+                    if (previous.map == current && !previous.closed) return;
                     previous.close();
                 }
-                Session session = new Session(frame, owner, map, fragment);
+                Session session = new Session(frame, owner, current, kind);
                 SESSIONS.put(frame, new WeakReference<>(session));
                 session.start();
+                Log.i(TAG, "Renderer attached to map kind " + kind);
             } catch (Exception | LinkageError ignored) {
                 Log.w(TAG, "Could not attach map renderer");
             }
@@ -162,14 +180,14 @@ public final class OsmMapBridge {
     private static final class Session implements View.OnAttachStateChangeListener, Runnable {
         final FrameLayout frame;
         final Object owner, map;
-        final boolean fragment;
+        final int kind;
         final PassiveWebView web;
         final Method getCamera, getProjection;
-        boolean closed, loaded, pending, warned;
+        boolean closed, loaded, pending, warned, visible;
         String lastCamera = "", lastFeatures = "";
         long featureTime;
-        Session(FrameLayout f, Object o, Object m, boolean frag) throws ReflectiveOperationException {
-            frame = f; owner = o; map = m; fragment = frag;
+        Session(FrameLayout f, Object o, Object m, int type) throws ReflectiveOperationException {
+            frame = f; owner = o; map = m; kind = type;
             getCamera = map.getClass().getMethod("h");
             getProjection = map.getClass().getMethod("i");
             web = new PassiveWebView(frame);
@@ -216,7 +234,10 @@ public final class OsmMapBridge {
                         } catch (Exception e) { return blocked(); }
                     }
                     @Override public void onPageFinished(WebView v, String url) {
-                        if (!closed && (ORIGIN + "index.html").equals(url)) loaded = true;
+                        if (!closed && (ORIGIN + "index.html").equals(url)) {
+                            loaded = true;
+                            Log.i(TAG, "Local map document loaded");
+                        }
                     }
                     @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail detail) {
                         close();
@@ -269,7 +290,7 @@ public final class OsmMapBridge {
 
         private JSONObject features() throws Exception {
             JSONArray markers = new JSONArray(), lines = new JSONArray();
-            if (fragment) {
+            if (kind == 1) {
                 for (String name : new String[]{"Z","Q0","R0","S0","T0"}) {
                     append(markers, marker(optionalField(owner, name)));
                 }
@@ -285,7 +306,7 @@ public final class OsmMapBridge {
                     JSONArray line = modelLine(optionalField(owner, "a1"));
                     if (line != null) lines.put(line);
                 }
-            } else if (!addressScreen(frame)) {
+            } else if (kind == 0 && !addressScreen(frame)) {
                 Object data = optionalField(owner, "X0");
                 Object list = optionalField(data, "markers");
                 if (list instanceof List<?>) {
@@ -330,7 +351,12 @@ public final class OsmMapBridge {
                         pending = true;
                         web.evaluateJavascript(command, result -> {
                             pending = false;
-                            if (!closed) web.setAlpha("true".equals(result) ? 1f : 0f);
+                            if (!closed) {
+                                boolean ready = "true".equals(result);
+                                web.setAlpha(ready ? 1f : 0f);
+                                if (ready && !visible) Log.i(TAG, "Independent map visible");
+                                visible = ready;
+                            }
                         });
                     }
                 } catch (Exception | LinkageError e) {

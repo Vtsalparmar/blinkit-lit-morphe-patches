@@ -128,3 +128,27 @@ review.features({markers:[[74,24]],lines:[]});
 assert.equal(instance.getCenter().join(','),'74,24');
 assert.equal(marker.point.join(','),'74,24');
 console.log('Review browsing, fixed pin, labels, recenter and address-switch contracts passed (mock renderer)');
+
+// Saved address editor: map movement changes the coordinate under a fixed
+// screen-space pin. The preview geographic marker must never be used here.
+const editWindow={innerWidth:400,innerHeight:800}, fixedPin={style:{},hidden:true};
+vm.runInNewContext(fs.readFileSync('patches/src/main/resources/blinkit/osm/map.js','utf8'),{window:editWindow,document:{getElementById:id=>id==='selection-pin'?fixedPin:null},maplibregl:{Map:MockMap,Marker:MockMarker}});
+const editor=editWindow.vtsMap;
+editor.camera({center:[73,23],zoom:17,bearing:0,x:.5,y:.5,preview:false,fixedSelection:true,interactive:true,serial:10});
+editor.features({markers:[[73,23]],lines:[]});
+instance.callbacks.load();
+instance.callbacks.idle();
+assert.equal(fixedPin.hidden,false);
+assert.equal(fixedPin.style.left,'50%');
+assert.equal(fixedPin.style.top,'50%');
+assert.equal(instance.getSource('vts-data').data.features.length,0);
+let selected=editor.selection({x:.5,y:.5,locked:false});
+assert.equal(selected.lat,23);
+instance.center=[73.01,23.02];
+instance.callbacks.moveend();
+selected=editor.selection({x:.5,y:.5,locked:false});
+assert.equal(selected.lat,23.02);
+assert.ok(Math.abs(selected.lon-73.01)<1e-8);
+assert.equal(fixedPin.style.left,'50%');
+assert.equal(fixedPin.style.top,'50%');
+console.log('Saved-address fixed screen pin and independent coordinate selection passed');

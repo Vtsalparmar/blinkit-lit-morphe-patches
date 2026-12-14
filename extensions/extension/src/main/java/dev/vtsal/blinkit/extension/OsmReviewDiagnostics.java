@@ -23,13 +23,14 @@ import java.util.Locale;
 public final class OsmReviewDiagnostics {
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static WeakReference<Activity> active=new WeakReference<>(null);
-    private static TextView panel;
+    private static TextView panel, trigger;
+    private static boolean manual;
     private static boolean installed;
     private static final Runnable TICK=new Runnable(){
         public void run(){
             Activity a=active.get();
-            if(a==null||a.isFinishing()||a.isDestroyed()){remove();return;}
-            try{scan(a);}catch(RuntimeException|LinkageError ignored){remove();}
+            if(a==null||a.isFinishing()||a.isDestroyed()){removeAll();return;}
+            try{scan(a);}catch(RuntimeException|LinkageError ignored){removePanel();}
             MAIN.postDelayed(this,1200);
         }
     };
@@ -39,16 +40,32 @@ public final class OsmReviewDiagnostics {
         app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks(){
             public void onActivityCreated(Activity a,Bundle b){}
             public void onActivityStarted(Activity a){}
-            public void onActivityResumed(Activity a){MAIN.removeCallbacks(TICK);remove();active=new WeakReference<>(a);MAIN.postDelayed(TICK,500);}
-            public void onActivityPaused(Activity a){if(active.get()==a){MAIN.removeCallbacks(TICK);remove();active.clear();}}
+            public void onActivityResumed(Activity a){MAIN.removeCallbacks(TICK);removeAll();active=new WeakReference<>(a);MAIN.postDelayed(TICK,500);}
+            public void onActivityPaused(Activity a){if(active.get()==a){MAIN.removeCallbacks(TICK);removeAll();active.clear();}}
             public void onActivityStopped(Activity a){}
             public void onActivitySaveInstanceState(Activity a,Bundle b){}
-            public void onActivityDestroyed(Activity a){if(active.get()==a){MAIN.removeCallbacks(TICK);remove();active.clear();}}
+            public void onActivityDestroyed(Activity a){if(active.get()==a){MAIN.removeCallbacks(TICK);removeAll();active.clear();}}
         });
     }
-    private static void remove(){if(panel!=null){if(panel.getParent() instanceof ViewGroup)((ViewGroup)panel.getParent()).removeView(panel);panel=null;}}
+    private static void removePanel(){if(panel!=null){if(panel.getParent() instanceof ViewGroup)((ViewGroup)panel.getParent()).removeView(panel);panel=null;}}
+    private static void removeAll(){
+        removePanel();
+        if(trigger!=null){if(trigger.getParent() instanceof ViewGroup)((ViewGroup)trigger.getParent()).removeView(trigger);trigger=null;}
+        manual=false;
+    }
+    private static void ensureTrigger(Activity a,FrameLayout root){
+        if(trigger!=null&&trigger.getParent()==root)return;
+        if(trigger!=null&&trigger.getParent() instanceof ViewGroup)((ViewGroup)trigger.getParent()).removeView(trigger);
+        trigger=new TextView(a);trigger.setText("OSM trace");trigger.setTextColor(Color.WHITE);
+        trigger.setTextSize(11);trigger.setPadding(12,8,12,8);trigger.setBackgroundColor(0xDD2E4057);
+        trigger.setElevation(101*a.getResources().getDisplayMetrics().density);
+        trigger.setOnClickListener(v->{manual=!manual;if(!manual)removePanel();else scan(a);});
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);
+        lp.topMargin=(int)(56*a.getResources().getDisplayMetrics().density);
+        root.addView(trigger,lp);
+    }
     private static boolean heading(View v){
-        if(v==panel)return false;
+        if(v==panel||v==trigger)return false;
         if(v instanceof TextView){
             CharSequence t=((TextView)v).getText();
             if(t!=null&&"Review your delivery pin".equalsIgnoreCase(t.toString().trim()))return true;
@@ -67,7 +84,7 @@ public final class OsmReviewDiagnostics {
         return type(v)+"/"+id(v)+" "+v.getVisibility()+" a"+Math.round(v.getAlpha()*100)+color;
     }
     private static void collect(View v,ArrayList<String> hits,ArrayList<String> center,int x,int y,int depth){
-        if(v==panel||depth>60)return;
+        if(v==panel||v==trigger||depth>60)return;
         Rect rect=new Rect();
         if(!v.getGlobalVisibleRect(rect))return;
         String name=type(v),rid=id(v),lower=(name+" "+rid).toLowerCase(Locale.ROOT);
@@ -78,7 +95,9 @@ public final class OsmReviewDiagnostics {
     }
     private static void scan(Activity a){
         View root=a.getWindow().getDecorView();
-        if(!(root instanceof FrameLayout)||!heading(root)){remove();return;}
+        if(!(root instanceof FrameLayout)){removeAll();return;}
+        ensureTrigger(a,(FrameLayout)root);
+        if(!manual&&!heading(root)){removePanel();return;}
         int[] pos=new int[2];root.getLocationOnScreen(pos);
         ArrayList<String> hits=new ArrayList<>(),center=new ArrayList<>();
         collect(root,hits,center,pos[0]+root.getWidth()/2,pos[1]+root.getHeight()*2/5,0);
@@ -96,6 +115,7 @@ public final class OsmReviewDiagnostics {
             FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER);
             ((FrameLayout)root).addView(panel,lp);
         }
-        panel.setText(report.toString());panel.bringToFront();
+        String next=report.toString();if(!next.contentEquals(panel.getText()))panel.setText(next);
+        panel.bringToFront();if(trigger!=null)trigger.bringToFront();
     }
 }

@@ -1,7 +1,7 @@
-name: Maps recovery candidate
+name: OpenStreetMap candidate
 on:
   push:
-    branches: [fix/maps-recovery]
+    branches: [fix/openstreetmap]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,10 +18,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Test Maps manifest policy
+      - name: Test OSM geometry and JavaScript syntax
         run: |
-          kotlinc patches/src/main/kotlin/dev/vtsal/blinkit/patches/MapsManifestPolicy.kt tests/MapsManifestPolicyTest.kt -include-runtime -d /tmp/maps-policy.jar
-          java -jar /tmp/maps-policy.jar
+          mkdir -p /tmp/osm-test
+          javac -d /tmp/osm-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/OsmGeometry.java tests/OsmGeometryTest.java
+          java -cp /tmp/osm-test OsmGeometryTest
+          node --check patches/src/main/resources/blinkit/osm/map.js
+      - name: Bundle pinned MapLibre assets
+        run: bash scripts/prepare-osm-assets.sh
       - name: Test scoped order history hint policy
         run: |
           mkdir -p /tmp/blinkit-hint-test
@@ -95,7 +99,7 @@ jobs:
           metadata = json.load(open("patches-list.json"))
           patches = {p["name"]: p for p in metadata["patches"]}
           assert len(patches) == 15
-          preserve = patches["Preserve map configuration"]
+          preserve = patches["Fix maps"]
           assert preserve["default"] is True
           assert not preserve.get("options")
           assert sum(p["default"] is True for p in patches.values()) == 15
@@ -105,7 +109,10 @@ jobs:
           with zipfile.ZipFile("release-staging/patches-0.0.4.mpp") as z:
               dex = z.read("classes.dex")
               assert b"MapsRecoveryPatchKt" in dex
-              assert b"MapsManifestPolicy" in dex
+              assert b"OsmMapBridge" in z.read("extensions/extension.mpe")
+              assert b"OsmGeometry" in z.read("extensions/extension.mpe")
+              for asset in ("index.html", "map.js", "maplibre-gl.js", "maplibre-gl.css", "LICENSE.txt"):
+                  assert len(z.read("blinkit/osm/" + asset)) > 0, asset
           print("Candidate metadata verified")
           PY
       - name: Verify staged Android bundle after metadata generation
@@ -113,7 +120,7 @@ jobs:
       - name: Upload test bundle
         uses: actions/upload-artifact@v4
         with:
-          name: blinkit-maps-no-options-mpp
+          name: blinkit-openstreetmap-candidate-mpp
           path: release-staging/patches-0.0.4.mpp
           if-no-files-found: error
           retention-days: 14

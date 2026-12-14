@@ -52,7 +52,8 @@
         }
     }
     function selection(c) {
-        if (!independent || !map || fatal) return null;
+        if(fatal) return {fatal:true};
+        if (!independent || !map) return null;
         const key=[c.x,c.y,window.innerWidth,window.innerHeight,c.locked].join('/');
         if(key!==lastLayout) {
             const attribution=document.getElementById('attribution');
@@ -67,12 +68,14 @@
         }
         const point=map.unproject([window.innerWidth*c.x,window.innerHeight*c.y]);
         return {serial:serial,revision:revision,lat:point.lat,lon:((point.lng+180)%360+360)%360-180,zoom:map.getZoom(),
-            moving:map.isMoving(),ready:ready()};
+            moving:map.isMoving(),ready:ready(),settled:settled()};
     }
-    function ready(){return !!(map && hasTiles && !fatal && map.isStyleLoaded() && map.areTilesLoaded());}
+    // A transient tile request must not hide an already painted map.
+    function ready(){return !!(map && hasTiles && !fatal);}
+    function settled(){return ready() && map.isStyleLoaded() && map.areTilesLoaded();}
     window.vtsMap = {
         camera:camera,
         features:function(f){data=f;applyFeatures();},
-        ready:ready, selection:selection
+        ready:ready, selection:selection, failed:function(){return fatal;}
     };
 })();

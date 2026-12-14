@@ -275,7 +275,7 @@ public final class OsmMapBridge {
                 Object current = kind == 2 ? optionalField(owner, "T1") :
                     kind == 0 ? optionalField(owner,"e") : kind==1?optionalField(owner,"b1"):null;
                 if(kind==3)try{current=call(owner,"getGoogleMapForProjection");}catch(Exception ignored){}
-                if(current==null)current=map;
+                if(current==null && kind!=2)current=map;
                 Object container = kind == 1 ? ((Fragment) owner).getView() :
                     kind==3&&owner instanceof View?findMapView((View)owner):optionalField(owner, kind == 2 ? "b2" : "d");
                 if(kind==3&&current!=null)MODERN_NATIVE.put(current,new WeakReference<>(owner));
@@ -383,16 +383,27 @@ public final class OsmMapBridge {
     private static JSONArray modelLine(Object path) {
         if (path == null) return null;
         Object raw = optionalField(path, "polyline");
-        if (!(raw instanceof String)) return null;
-        double[][] points = OsmGeometry.decodePolyline((String)raw);
-        if (points == null) return null;
+        double[][] points = raw instanceof String?OsmGeometry.decodePolyline((String)raw):null;
         JSONArray result = new JSONArray();
-        for (double[] point : points) {
-            JSONArray c = coordinate(point[0], point[1]);
-            if (c == null) return null;
-            result.put(c);
+        if(points!=null){
+            for(double[] point:points){
+                JSONArray c=coordinate(point[0],point[1]);
+                if(c==null)return null;
+                result.put(c);
+            }
+            return result;
         }
-        return result;
+        // Original AddressMapView.f consumes this alternate path representation:
+        // List<com.zomato.ui.lib.data.map.Coordinates> (latitude, longitude).
+        Object list=optionalField(path,"coordinates");
+        if(!(list instanceof List<?>))return null;
+        for(Object point:(List<?>)list){
+            if(point==null||!"com.zomato.ui.lib.data.map.Coordinates".equals(point.getClass().getName())||result.length()>=10000)return null;
+            double lat=number(optionalField(point,"latitude")),lon=number(optionalField(point,"longitude"));
+            if(!actual(lat,lon))return null;
+            result.put(coordinate(lat,lon));
+        }
+        return result.length()>=2?result:null;
     }
 
     private static final class PassiveWebView extends WebView {
@@ -821,7 +832,7 @@ public final class OsmMapBridge {
                         cachedFeatures=features();featureTime=now;
                     }
                     JSONObject c=modelCamera(cachedFeatures);
-                    if(c==null){try{c=camera();}catch(Exception|LinkageError ignored){}}
+                    if(c==null && !(kind==0 && MODELS.containsKey(owner))){try{c=camera();}catch(Exception|LinkageError ignored){}}
                     if (c == null) {
                         // A missing/recycled model must not keep an unrelated pin visible.
                         phase = "OSM-02";
@@ -878,7 +889,7 @@ public final class OsmMapBridge {
             } // Parent visibility already controls children; do not clear overlay alpha.
             // Keep the basemap above any native renderer child added after attach.
             // Only reorder children INSIDE the map container, never app controls.
-            if(visible && frame.isShown() && frame.getChildCount()>0){
+            if(visible && MAP_VIEW.equals(frame.getClass().getName()) && frame.isShown() && frame.getChildCount()>0){
                 View top=frame.getChildAt(frame.getChildCount()-1);
                 if(top!=web&&top!=status){web.bringToFront();status.bringToFront();}
             }

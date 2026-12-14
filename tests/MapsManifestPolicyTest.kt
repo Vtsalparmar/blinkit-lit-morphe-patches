@@ -17,7 +17,11 @@ fun main() {
     MapsManifestPolicy.replace(original, "  $KEY  ")
     check(MapsManifestPolicy.entry(original).getAttributeNS(NS, "value") == KEY)
     check((original.getElementsByTagName("meta-data").item(1) as org.w3c.dom.Element).getAttributeNS(NS, "value") == "unchanged")
-    rejects { MapsManifestPolicy.replace(manifest(), null) }
+    for (blank in listOf(null, "", "   ")) {
+        val untouched = manifest()
+        MapsManifestPolicy.replace(untouched, blank)
+        check(MapsManifestPolicy.entry(untouched).getAttributeNS(NS, "value") == "@string/maps_key")
+    }
     rejects { MapsManifestPolicy.replace(manifest(), "abc") }
     rejects { MapsManifestPolicy.replace(manifest(), KEY + "<") }
     rejects { MapsManifestPolicy.replace(manifest(OTHER), KEY) }
@@ -25,5 +29,5 @@ fun main() {
     rejects { MapsManifestPolicy.replace(manifest(pkg = "other"), KEY) }
     rejects { MapsManifestPolicy.replace(manifest(META.replace("android:value", "android:resource")), KEY) }
     rejects { MapsManifestPolicy.replace(manifest(META + META.replace("com.google.android.geo.API_KEY", "com.google.android.maps.v2.API_KEY")), KEY) }
-    println("Maps manifest policy: 11 checks passed")
+    println("Maps manifest policy: 13 checks passed")
 }

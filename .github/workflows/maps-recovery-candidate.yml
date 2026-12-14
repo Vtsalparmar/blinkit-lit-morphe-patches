@@ -94,19 +94,14 @@ jobs:
           import json, zipfile
           metadata = json.load(open("patches-list.json"))
           patches = {p["name"]: p for p in metadata["patches"]}
-          assert len(patches) == 16
-          recovery = patches["Restore maps with your own API key"]
-          control = patches["Maps diagnostic control"]
-          assert recovery["default"] is True and control["default"] is True
-          assert len(recovery["options"]) == 1
-          key = recovery["options"][0]
-          assert key["key"] == "mapsApiKey" and key["required"] is False and key["default"] is None
-          assert not control.get("options")
-          assert sum(p["default"] is True for p in patches.values()) == 16
-          for p in (recovery, control):
-              pkg = p["compatiblePackages"][0]
-              assert pkg["packageName"] == "com.grofers.customerapp"
-              assert pkg["targets"][0]["version"] == "18.44.0"
+          assert len(patches) == 15
+          preserve = patches["Preserve map configuration"]
+          assert preserve["default"] is True
+          assert not preserve.get("options")
+          assert sum(p["default"] is True for p in patches.values()) == 15
+          pkg = preserve["compatiblePackages"][0]
+          assert pkg["packageName"] == "com.grofers.customerapp"
+          assert pkg["targets"][0]["version"] == "18.44.0"
           with zipfile.ZipFile("release-staging/patches-0.0.4.mpp") as z:
               dex = z.read("classes.dex")
               assert b"MapsRecoveryPatchKt" in dex
@@ -118,7 +113,7 @@ jobs:
       - name: Upload test bundle
         uses: actions/upload-artifact@v4
         with:
-          name: blinkit-maps-auto-selected-mpp
+          name: blinkit-maps-no-options-mpp
           path: release-staging/patches-0.0.4.mpp
           if-no-files-found: error
           retention-days: 14

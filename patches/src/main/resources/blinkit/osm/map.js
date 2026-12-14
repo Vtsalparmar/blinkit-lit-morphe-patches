@@ -20,6 +20,8 @@
     }
     function camera(c) {
         if (fatal || !Array.isArray(c.center) || !Number.isFinite(c.zoom)) return;
+        const attribution=document.getElementById('attribution');
+        if(attribution) attribution.style.bottom=(padding(c).bottom+4)+'px';
         const options={center:c.center,zoom:Math.max(0,Math.min(24,c.zoom)),bearing:c.bearing,pitch:0,padding:padding(c)};
         independent = Number.isInteger(c.serial);
         if (independent) serial=c.serial;
@@ -53,6 +55,8 @@
         if (!independent || !map || fatal) return null;
         const key=[c.x,c.y,window.innerWidth,window.innerHeight,c.locked].join('/');
         if(key!==lastLayout) {
+            const attribution=document.getElementById('attribution');
+            if(attribution) attribution.style.bottom=(padding(c).bottom+4)+'px';
             map.resize();
             // Preserve the coordinate under the existing native pin when the
             // sheet changes size; never recenter on the old Google camera.

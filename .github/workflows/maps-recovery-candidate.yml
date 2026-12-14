@@ -113,11 +113,15 @@ jobs:
               assert b"OsmMapBridge" in z.read("extensions/extension.mpe")
               assert b"LegacyMapReady" in dex
               assert b"LegacyMapCreate" in dex
+              for hook in (b"LegacyMapBind", b"NativeMapAttached", b"NativeMapData"):
+                  assert hook in dex, hook
               for hook in (b"LegacyCameraMove", b"LegacyCameraRead", b"LegacyCameraIdle", b"LegacyConfirm"):
                   assert hook in dex, hook
               ext = z.read("extensions/extension.mpe")
               assert b"attachLegacy" in ext and b"observeLegacy" in ext
               assert b"OSM-04" in ext
+              for entry in (b"observeView", b"modelCamera", b"restart", b"reload", b"settled"):
+                  assert entry in ext, entry
               for entry in (b"legacyMove", b"legacyCamera", b"suppressLegacyIdle", b"allowLegacyConfirm"):
                   assert entry in ext, entry
               assert b"OsmGeometry" in z.read("extensions/extension.mpe")
@@ -130,7 +134,7 @@ jobs:
       - name: Upload test bundle
         uses: actions/upload-artifact@v4
         with:
-          name: blinkit-openstreetmap-interactive-mpp
+          name: blinkit-openstreetmap-stability-mpp
           path: release-staging/patches-0.0.4.mpp
           if-no-files-found: error
           retention-days: 14

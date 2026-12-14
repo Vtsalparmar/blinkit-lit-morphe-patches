@@ -36,6 +36,11 @@ public class OsmGeometryTest {
         check(!OsmGeometry.previewSurface(false,true,false,true));
         // A real review stays read-only even if Google becomes ready.
         check(OsmGeometry.previewSurface(true,true,false,true));
-        System.out.println("OSM geometry, coordinate and traced review policy checks passed");
+        check(OsmGeometry.reviewZoom(24)==16.5);
+        check(OsmGeometry.reviewZoom(18)==16.5);
+        check(OsmGeometry.reviewZoom(16)==15);
+        check(OsmGeometry.reviewZoom(10)==14.5);
+        check(OsmGeometry.reviewZoom(Double.NaN)==16);
+        System.out.println("OSM geometry, coordinate, review mode and zoom checks passed");
     }
 }

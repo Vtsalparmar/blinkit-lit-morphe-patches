@@ -1,21 +1,20 @@
-# Maps compatibility candidate — issue #1
+# OpenStreetMap test candidate — issue #1
 
-The original Blinkit 18.44.0 (build 280180440) APKM has SHA-256 d433a0655859ad21a3cdd37d34ccfc6a52541c5b4a01733a3453b41897d83c04. The manifest declares com.google.android.geo.API_KEY as a reference to the default string maps_api_key. Internet and coarse/fine location permissions are present. Google Maps SDK is present. No original key value is recorded here.
+Blinkit 18.44.0 / 280180440 ARM64-v8a APKM, SHA-256 d433a0655859ad21a3cdd37d34ccfc6a52541c5b4a01733a3453b41897d83c04. Original maps work; patched address maps remain blank despite location permission and GPS. Tracking maps also reported missing. Certificate restriction remains a hypothesis, not confirmed by logcat.
 
-Stock maps work on the tester's device. Patched address maps remain blank with location permission and GPS enabled. Another tester reported blank delivery tracking. The cause has not been isolated.
+## Implementation
 
-## Candidate
+A default-enabled, zero-option **Fix maps** patch replaces the previous unsuccessful manifest-only patch. It attaches a passive MapLibre GL JS 5.24.1 WebView to the verified BMapView.T0 and CrystalMapFragment.a map-ready callbacks. AddressMapView uses BMapView. The renderer uses OpenFreeMap Liberty vector tiles. It uses the existing native camera and projection to align the map, leaving Blinkit touch dispatch, address callbacks and order data intact. Generic markers and routes are derived from current native model fields; no coordinates, routes or successful selection callbacks are fabricated.
 
-- Preserve map configuration: enabled by default, no user options. Resolve the original default string into the existing Maps manifest metadata, avoiding resource-reference dependence for the SDK. The original key is neither changed nor bundled in source; it remains subject to Google authorization. Unexpected resource or manifest formats are left unchanged.
-- Earlier history-sync isolation: background sync only while HomeActivity is resumed.
-- Removed the custom key and diagnostic-control patches from this candidate.
+This is a hybrid basemap adapter, **not** a complete replacement of the Google Maps SDK. If Google's native map-ready callback, projection, camera-idle callback or Blinkit's geocoding is blocked, the adapter cannot fix those failures. The overlay remains transparent if the native camera or independent renderer is unavailable. Tilted camera modes are not supported. Tracking marker icons and some overlays are not yet reproduced; route and marker positions require real device verification. No original Maps key is altered or bundled, and no custom key option is exposed.
 
-This is a local resource compatibility mitigation, not a confirmed repair of Maps authorization. The Maps SDK may reject a re-signed app because of the package and certificate restrictions configured by the API project owner. A patch does not change those server-side restrictions.
+MapLibre assets are bundled locally at build time (run `bash scripts/prepare-osm-assets.sh` before Gradle). The WebView allows only the local synthetic origin and HTTPS tile requests to tiles.openfreemap.org. No native JS bridge, location permissions, order identifiers or direct address API requests are added. Tile requests reveal the viewed area and IP to OpenFreeMap and its CDN; use is subject to https://openfreemap.org/tos/ and https://openfreemap.org/privacy/. The map displays OpenStreetMap contributor, OpenMapTiles and OpenFreeMap attribution. No offline downloads or prefetch jobs. The public service has no availability guarantee. MapLibre licensing is included in the bundle; see https://github.com/maplibre/maplibre-gl-js. Architecture research: https://github.com/ihatenodejs/aidans-patches (different application, no source copied).
 
-## Verification
+## Device validation
 
-Compare original and candidate using the same device/network/location. If still blank, a redacted logcat error from Google Maps Android API and the actual patched manifest/resource comparison are required before further changes. Never publish a key, signing private key, location, order details, tokens, or full unredacted logs. Google troubleshooting: https://developers.google.com/maps/faq
+1. Open address selection on original and patched app, choose a known locality, confirm roads and labels appear; test panning and pin alignment at several zooms and with the bottom sheet open. Do not save an address unless the selected coordinate matches.
+2. Confirm real address lookup, pin location loading and existing app validation; test GPS and search.
+3. Open existing order tracking (no test purchase required), confirm rider position and actual route updates, map expansion and re-entry. Generic marker styling is intentional for this candidate.
+4. Navigate away and back; check memory, crash logs and rendering with slow/no connection. If still blank, capture redacted VtsalOsmMap and Google Maps Android API logcat. Never share exact addresses, coordinates, order IDs, API keys or full unredacted logs.
 
-An independent map renderer with a licensed tile service is a possible separate engineering project, not part of this candidate. It must preserve camera, marker and address selection callbacks, and delivery tracking behaviour. Do not use third-party credentials.
-
-Candidate only; no stable release or issue closure until validated.
+No stable release or issue closure until device tests pass.

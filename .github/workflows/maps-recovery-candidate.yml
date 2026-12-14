@@ -97,12 +97,12 @@ jobs:
           assert len(patches) == 16
           recovery = patches["Restore maps with your own API key"]
           control = patches["Maps diagnostic control"]
-          assert recovery["default"] is False and control["default"] is False
+          assert recovery["default"] is True and control["default"] is True
           assert len(recovery["options"]) == 1
           key = recovery["options"][0]
-          assert key["key"] == "mapsApiKey" and key["required"] and key["default"] is None
+          assert key["key"] == "mapsApiKey" and key["required"] is False and key["default"] is None
           assert not control.get("options")
-          assert sum(p["default"] is True for p in patches.values()) == 14
+          assert sum(p["default"] is True for p in patches.values()) == 16
           for p in (recovery, control):
               pkg = p["compatiblePackages"][0]
               assert pkg["packageName"] == "com.grofers.customerapp"
@@ -118,7 +118,7 @@ jobs:
       - name: Upload test bundle
         uses: actions/upload-artifact@v4
         with:
-          name: blinkit-maps-recovery-candidate-mpp
+          name: blinkit-maps-auto-selected-mpp
           path: release-staging/patches-0.0.4.mpp
           if-no-files-found: error
           retention-days: 14

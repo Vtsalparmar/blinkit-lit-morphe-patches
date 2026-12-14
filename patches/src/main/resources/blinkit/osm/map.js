@@ -3,7 +3,7 @@
     'use strict';
     let map = null, data = {markers:[],lines:[]}, hasTiles = false, fatal = false;
     let independent=false, serial=-1, revision=0, lastLayout='', layoutOnly=false, preview=false;
-    let reviewHome=null, reviewPin=null, reviewSize='', lastBrowse=0, labelCount=-1, assetErrors=0;
+    let reviewHome=null, reviewPin=null, reviewSize='', lastBrowse=0, labelCount=-1, assetErrors=0, sourceCounts={roads:0,places:0,pois:0,house:0,other:0}, styleErrors=0, fallbackCount=0;
     function applyReviewMarker() {
         if(!preview||!map)return;
         const point=data.markers[0];
@@ -36,31 +36,99 @@
         a.style.top=preview?'4px':'auto';
         a.style.bottom=preview?'auto':(padding(c).bottom+4)+'px';
     }
-    // Add text-only labels for named features omitted by the standard icon
-    // filters. Collision detection still avoids overlapping existing labels.
-    // Only real names from the provider's vector tiles are rendered.
+    // Empty strings occur in optional language fields. coalesce alone
+    // does not skip them; prefer actual non-empty source names.
+    const nameKeys=['name:en','name_en','name:latin','name','name:nonlatin','name_int'];
+    const categories={school:'School',college:'College',university:'University',hospital:'Hospital',clinic:'Clinic',pharmacy:'Pharmacy',supermarket:'Supermarket',convenience:'Convenience store',restaurant:'Restaurant',cafe:'Cafe',fast_food:'Food outlet',fuel:'Fuel station',bank:'Bank',atm:'ATM',bus_stop:'Bus stop',railway_station:'Railway station',station:'Station',place_of_worship:'Place of worship',police:'Police station',post_office:'Post office',park:'Park',playground:'Playground',toilets:'Toilets',shop:'Shop',marketplace:'Market'};
+    function nonempty(keys){
+        const expr=['case'];
+        for(const key of keys){
+            const value=['to-string',['coalesce',['get',key],'']];
+            expr.push(['!=',value,''],value);
+        }
+        expr.push('');return expr;
+    }
+    function categoryExpr(){
+        const expr=['match',['coalesce',['get','subclass'],'']];
+        for(const [key,value] of Object.entries(categories))expr.push(key,value);
+        const fallback=['match',['coalesce',['get','class'],'']];
+        for(const [key,value] of Object.entries(categories))fallback.push(key,value);
+        fallback.push('');expr.push(fallback);return expr;
+    }
+    function actualName(p,keys=nameKeys){
+        for(const k of keys){const v=p?.[k];if((typeof v==='string'||typeof v==='number')&&String(v).trim())return String(v).trim();}
+        return '';
+    }
+    function poiText(p){return actualName(p)||categories[p?.subclass]||categories[p?.class]||'';}
     function reviewLabels(){
         if(!preview||!map.getSource('openmaptiles'))return;
         const style=map.getStyle();
-        const named=['coalesce',['get','name:en'],['get','name_en'],['get','name'],''];
+        const named=nonempty(nameKeys);
+        const poi=['case',['!=',named,''],named,categoryExpr()];
         const fontLayer=style.layers.find(l=>l.type==='symbol'&&Array.isArray(l.layout?.['text-font'])&&l.layout['text-font'].every(x=>typeof x==='string'));
         const font=fontLayer?fontLayer.layout['text-font']:['Noto Sans Regular'];
         for(const l of style.layers){
             if(l.type==='symbol'&&l.layout?.['text-field']&&l.layout?.['icon-image']){
-                try{map.setLayoutProperty(l.id,'icon-optional',true);}catch(e){}
+                try{map.setLayoutProperty(l.id,'icon-optional',true);}catch(e){styleErrors++;}
             }
         }
         for(const item of [
-            {id:'vts-review-roads',layer:'transportation_name',min:14,placement:'line',color:'#44403b',size:12},
-            {id:'vts-review-places',layer:'place',min:12,placement:'point',color:'#36332f',size:13},
-            {id:'vts-review-pois',layer:'poi',min:15,placement:'point',color:'#42665a',size:11}
+            {id:'vts-review-roads',layer:'transportation_name',min:12,placement:'line',color:'#44403b',size:12,text:nonempty([...nameKeys,'ref'])},
+            {id:'vts-review-places',layer:'place',min:10,placement:'point',color:'#36332f',size:13,text:named},
+            {id:'vts-review-pois',layer:'poi',min:14,placement:'point',color:'#275d4d',size:12,text:poi},
+            {id:'vts-review-houses',layer:'housenumber',min:17,placement:'point',color:'#60564f',size:10,text:nonempty(['housenumber'])},
+            {id:'vts-review-water',layer:'water_name',min:13,placement:'point',color:'#376da4',size:12,text:named},
+            {id:'vts-review-parks',layer:'park',min:13,placement:'point',color:'#3b6740',size:12,text:named}
         ]){
             try{
                 if(!map.getLayer(item.id))map.addLayer({id:item.id,type:'symbol',source:'openmaptiles','source-layer':item.layer,minzoom:item.min,
-                    filter:['!=',named,''],
-                    layout:{'symbol-placement':item.placement,'text-field':named,'text-font':font,'text-size':item.size,'text-padding':3,'text-max-width':9},
-                    paint:{'text-color':item.color,'text-halo-color':'#ffffff','text-halo-width':1.2}});
-            }catch(e){}
+                    filter:['!=',item.text,''],
+                    layout:{'symbol-placement':item.placement,'text-field':item.text,'text-font':font,'text-size':item.size,'text-padding':1,'text-max-width':10,'text-optional':true},
+                    paint:{'text-color':item.color,'text-halo-color':'#ffffff','text-halo-width':1.3}});
+            }catch(e){styleErrors++;}
+        }
+    }
+    // Inspect already loaded tiles locally. Counts include tile duplicates and
+    // may include off-screen features; they distinguish source data from style.
+    // No new network requests, place names or coordinates in diagnostics.
+    function sourceFeatures(layer){
+        try{return map.querySourceFeatures('openmaptiles',{sourceLayer:layer})||[];}catch(e){return [];}
+    }
+    function clearFallback(){
+        const root=document.getElementById('review-label-fallback');
+        if(root&&root.replaceChildren)root.replaceChildren();
+        fallbackCount=0;
+    }
+    function inspectReviewData(){
+        const roads=sourceFeatures('transportation_name'), places=sourceFeatures('place'), pois=sourceFeatures('poi'), houses=sourceFeatures('housenumber');
+        const water=sourceFeatures('water_name'), parks=sourceFeatures('park');
+        sourceCounts={
+            roads:roads.filter(f=>actualName(f.properties,[...nameKeys,'ref'])).length,
+            places:places.filter(f=>actualName(f.properties)).length,
+            pois:pois.filter(f=>poiText(f.properties)).length,
+            house:houses.filter(f=>actualName(f.properties,['housenumber'])).length,
+            other:[...water,...parks].filter(f=>actualName(f.properties)).length
+        };
+        clearFallback();
+        const root=document.getElementById('review-label-fallback');
+        if(labelCount>4||!root||!root.appendChild||!document.createElement||!map.project||map.getZoom()<13)return;
+        // If the style/glyph placement is sparse, show a few real point
+        // features using local system fonts. Avoid overlap and the pin area.
+        const occupied=[],seen=new Set();
+        const w=window.innerWidth,h=window.innerHeight;
+        let pin=null;
+        try{if(data.markers.length)pin=map.project(data.markers[0]);}catch(e){}
+        const points=[...places.map(f=>[f,actualName(f.properties)]),...pois.map(f=>[f,poiText(f.properties)])];
+        for(const [f,name] of points){
+            if(fallbackCount>=12)break;
+            if(!name||f.geometry?.type!=='Point')continue;
+            let p;try{p=map.project(f.geometry.coordinates);}catch(e){continue;}
+            if(!Number.isFinite(p.x)||!Number.isFinite(p.y)||p.x<65||p.x>w-85||p.y<44||p.y>h-30||(pin&&Math.abs(pin.x-p.x)<70&&Math.abs(pin.y-p.y)<50))continue;
+            const key=name+'|'+Math.round(p.x/16)+'|'+Math.round(p.y/16);
+            if(seen.has(key)||occupied.some(q=>Math.abs(q.x-p.x)<100&&Math.abs(q.y-p.y)<32))continue;
+            const el=document.createElement('span');el.textContent=name.slice(0,64);
+            el.style.left=p.x+'px';el.style.top=p.y+'px';
+            root.appendChild(el);seen.add(key);occupied.push(p);fallbackCount++;
         }
     }
     function resetPreview(){
@@ -92,7 +160,7 @@
                 },options));
                 if(preview){
                     map.touchZoomRotate.disableRotation();
-                    map.on('movestart',function(){lastBrowse=Date.now();});
+                    map.on('movestart',function(){lastBrowse=Date.now();clearFallback();});
                     map.on('moveend',function(){lastBrowse=Date.now();});
                 }
                 if (independent) {
@@ -112,6 +180,7 @@
                     if(preview)try{
                         const ids=map.getStyle().layers.filter(l=>l.type==='symbol'&&l.layout?.['text-field']).map(l=>l.id);
                         labelCount=ids.length?map.queryRenderedFeatures({layers:ids}).length:0;
+                        inspectReviewData();
                     }catch(e){}
                 });
                 map.on('error',function(){if(preview)assetErrors=Math.min(999,assetErrors+1);});
@@ -154,6 +223,6 @@
         camera:camera,
         features:function(f){data=f;applyFeatures();},
         ready:ready, settled:settled, selection:selection, failed:function(){return fatal;},
-        resizePreview:resizePreview, reviewStats:function(){return {labels:labelCount,errors:assetErrors};}, browsing:function(){return !!(preview&&map&&(map.isMoving()||Date.now()-lastBrowse<8000));}, resetPreview:resetPreview
+        resizePreview:resizePreview, reviewStats:function(){return {labels:labelCount,errors:assetErrors,styleErrors:styleErrors,source:sourceCounts,fallback:fallbackCount};}, browsing:function(){return !!(preview&&map&&(map.isMoving()||Date.now()-lastBrowse<8000));}, resetPreview:resetPreview
     };
 })();

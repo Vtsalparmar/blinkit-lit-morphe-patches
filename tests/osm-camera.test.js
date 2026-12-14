@@ -10,6 +10,9 @@ class MockMap {
         instance=this;
     }
     on(name,fn){this.callbacks[name]=fn;}
+    getSource(id){return this.sources?.[id];}
+    addSource(id,opts){this.sources??={};this.sources[id]={data:opts.data,setData(d){this.data=d;}};}
+    addLayer(){}
     resize(){}
     jumpTo(c){if(c.center)this.center=c.center;if(c.zoom!==undefined)this.zoom=c.zoom;this.callbacks.moveend?.();}
     getCenter(){return this.center;}
@@ -55,3 +58,25 @@ assert.equal(api.ready(),false);
 assert.equal(api.failed(),true);
 assert.equal(api.selection(layout).fatal,true);
 console.log('Independent camera and visibility/recovery contracts passed (mock renderer)');
+
+// The fixed review must not require a native pin or the selection() API.
+// A fresh passive renderer receives the actual marker before style load.
+const reviewWindow={innerWidth:400,innerHeight:800};
+const attr={style:{}};
+vm.runInNewContext(fs.readFileSync('patches/src/main/resources/blinkit/osm/map.js','utf8'),{window:reviewWindow,document:{getElementById:()=>attr},maplibregl:{Map:MockMap}});
+const review=reviewWindow.vtsMap;
+review.camera({center:[73,23],zoom:17,bearing:0,x:.5,y:.5,preview:true,interactive:false});
+review.features({markers:[[73,23]],lines:[]});
+assert.equal(instance.options.interactive,false);
+assert.equal(review.selection({x:.5,y:.5,locked:true}),null);
+assert.equal(attr.style.top,'4px');
+assert.equal(review.ready(),false);
+instance.callbacks.load();
+instance.callbacks.idle();
+assert.equal(review.settled(),true);
+assert.equal(instance.getSource('vts-data').data.features[0].geometry.coordinates.join(','),'73,23');
+review.camera({center:[74,24],zoom:17,bearing:0,x:.5,y:.5,preview:true,interactive:false});
+review.features({markers:[[74,24]],lines:[]});
+assert.equal(instance.getCenter().join(','),'74,24');
+assert.equal(instance.getSource('vts-data').data.features[0].geometry.coordinates.join(','),'74,24');
+console.log('Fixed review marker and address-switch contract passed (mock renderer)');

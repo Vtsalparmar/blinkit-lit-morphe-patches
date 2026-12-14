@@ -27,6 +27,7 @@ internal object MapsManifestPolicy {
 
     fun replace(manifest: Document, supplied: String?) {
         val key = supplied?.trim().orEmpty()
+        if (key.isEmpty()) return
         require(key.length in 20..128 && key.all {
             it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '-'
         }) { "Enter a valid Maps SDK for Android API key from your own Google Cloud project" }

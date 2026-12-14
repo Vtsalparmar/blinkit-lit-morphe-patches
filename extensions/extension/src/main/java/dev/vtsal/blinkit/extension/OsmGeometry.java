@@ -4,6 +4,20 @@ import java.util.ArrayList;
 
 public final class OsmGeometry {
     private OsmGeometry() {}
+    // Both values must be present in the same explicit address payload.
+    // Never mix a missing address coordinate with current device location.
+    public static double[] explicitCoordinate(java.util.Map<?,?> params) {
+        if(params==null || !params.containsKey("latitude") || !params.containsKey("longitude"))return null;
+        double lat=parseCoordinate(params.get("latitude")),lon=parseCoordinate(params.get("longitude"));
+        return valid(lat,lon)&&!(lat==0&&lon==0)?new double[]{lat,lon}:null;
+    }
+    private static double parseCoordinate(Object value) {
+        if(value instanceof Number)return ((Number)value).doubleValue();
+        if(value instanceof String){
+            try{return Double.parseDouble(((String)value).trim());}catch(NumberFormatException ignored){}
+        }
+        return Double.NaN;
+    }
     public static boolean valid(double lat, double lon) {
         return Double.isFinite(lat) && Double.isFinite(lon) &&
             lat >= -85.05112878 && lat <= 85.05112878 && lon >= -180 && lon <= 180;

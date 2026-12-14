@@ -26,16 +26,20 @@ public class OsmGeometryTest {
         check(OsmGeometry.explicitCoordinate(java.util.Map.of("latitude",true,"longitude",73))==null);
         check(OsmGeometry.explicitCoordinate(null)==null);
         // The two device traces: marker received, camera locked, anchor absent.
-        check(OsmGeometry.previewSurface(true,true,true,false));
-        check(OsmGeometry.previewSurface(false,true,true,false));
+        check(OsmGeometry.previewSurface(true,false,true,true,false));
+        check(OsmGeometry.previewSurface(false,false,true,true,false));
         // A missing marker cannot enable a fallback merely because Maps failed.
-        check(!OsmGeometry.previewSurface(false,false,true,false));
+        check(!OsmGeometry.previewSurface(false,false,false,true,false));
         // Normal editing or a newly available anchor restores interactive mode.
-        check(!OsmGeometry.previewSurface(false,true,false,false));
-        check(!OsmGeometry.previewSurface(false,true,true,true));
-        check(!OsmGeometry.previewSurface(false,true,false,true));
+        check(!OsmGeometry.previewSurface(false,false,true,false,false));
+        check(!OsmGeometry.previewSurface(false,false,true,true,true));
+        check(!OsmGeometry.previewSurface(false,false,true,false,true));
         // A real review stays read-only even if Google becomes ready.
-        check(OsmGeometry.previewSurface(true,true,false,true));
+        check(OsmGeometry.previewSurface(true,false,true,false,true));
+        // Explicit edit screen must not be swallowed by the review fallback.
+        check(!OsmGeometry.previewSurface(false,true,true,true,false));
+        check(!OsmGeometry.previewSurface(false,true,true,false,true));
+        check(OsmGeometry.previewSurface(true,true,true,true,false));
         check(OsmGeometry.reviewZoom(24)==16.5);
         check(OsmGeometry.reviewZoom(18)==16.5);
         check(OsmGeometry.reviewZoom(16)==15);

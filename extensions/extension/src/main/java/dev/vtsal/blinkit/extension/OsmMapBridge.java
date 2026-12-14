@@ -631,6 +631,7 @@ public final class OsmMapBridge {
         final Session session;
         PassiveWebView(FrameLayout frame, Session session) { super(frame.getContext()); this.session = session; }
         @Override public boolean dispatchTouchEvent(MotionEvent event) {
+            if(session.directPreview && session.visible)return true;
             if (session.legacyState==null || !session.visible || session.lockedLegacy()) return false;
             LegacyState s = session.legacyState;
             int action = event.getActionMasked();

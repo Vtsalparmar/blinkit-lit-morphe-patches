@@ -212,11 +212,7 @@ public final class OsmMapBridge {
                 if(kind==0 && !(container instanceof FrameLayout) && owner instanceof View)container=findMapView((View)owner);
                 // Read-only maps may render directly from their models before
                 // Google's callback. Legacy address selection retains its guard.
-                if (current == null && kind == 2) {
-                    if (attempt < 40) schedule(owner, map, kind, attempt + 1);
-                    else Log.w(TAG, "Native map-ready callback not available");
-                    return;
-                }
+                // Legacy requires a real pin anchor and genuine target, not GoogleMap readiness.
                 if (!(container instanceof FrameLayout)) {
                     if (attempt < 40) schedule(owner, map, kind, attempt + 1);
                     else Log.w(TAG, "Native map container unavailable");
@@ -234,7 +230,8 @@ public final class OsmMapBridge {
                 WeakReference<Session> ref = SESSIONS.get(frame);
                 Session previous = ref == null ? null : ref.get();
                 if (previous != null) {
-                    if (previous.owner == owner && previous.kind==kind && previous.map == current && !previous.closed && previous.web.getParent()==frame) return;
+                    if(previous.owner==owner && previous.kind==kind && !previous.closed && previous.web.getParent()==frame &&
+                        (previous.map==current || kind==2))return;
                     previous.close();
                 }
                 Session session = new Session(frame, owner, current, kind);
@@ -277,6 +274,18 @@ public final class OsmMapBridge {
         if (data == null || !MARKER_DATA.equals(data.getClass().getName())) return null;
         double lat=number(optionalField(data,"latitude")),lon=number(optionalField(data,"longitude"));
         return actual(lat,lon)?coordinate(lat,lon):null;
+    }
+    private static View resourceView(View root,String name) {
+        int id=root.getResources().getIdentifier(name,"id",root.getContext().getPackageName());
+        return id==0?null:root.findViewById(id);
+    }
+    private static double[] anchor(View pin,View guide,FrameLayout frame) {
+        if(pin==null||pin.getWidth()==0||pin.getHeight()==0||frame.getWidth()==0||frame.getHeight()==0)return null;
+        int[] p=new int[2],f=new int[2];pin.getLocationInWindow(p);frame.getLocationInWindow(f);
+        double x=(p[0]-f[0]+pin.getWidth()/2.0)/frame.getWidth();
+        double y=(p[1]-f[1]+pin.getHeight())/(double)frame.getHeight();
+        if(guide!=null&&guide.getHeight()>0){int[] g=new int[2];guide.getLocationInWindow(g);y=(g[1]-f[1])/(double)frame.getHeight();}
+        return x>=.05&&x<=.95&&y>=.05&&y<=.95?new double[]{x,y}:null;
     }
     private static boolean addressScreen(View view) {
         for (ViewParent p = view.getParent(); p instanceof View; p = p.getParent()) {
@@ -493,6 +502,26 @@ public final class OsmMapBridge {
         // Never use these bounds to choose an interactive delivery address.
         private JSONObject modelCamera(JSONObject features) throws Exception {
             if(kind==2 || (kind==0 && addressScreen(frame)))return null;
+            if(kind==0){
+                ModelBinding binding=MODELS.get(owner);
+                JSONArray extra=binding==null?null:marker(binding.extra);
+                if(extra!=null){
+                    for(ViewParent p=frame.getParent();p instanceof View;p=p.getParent()){
+                        View v=(View)p;
+                        if("com.blinkit.commons.ui.ui.snippets.mapSnippet.MapSnippetVH".equals(v.getClass().getName())){
+                            View pin=resourceView(v,"pin_marker");
+                            double[] a=pin!=null&&pin.isShown()?anchor(pin,null,frame):null;
+                            if(a!=null){
+                                double z=number(optionalField(binding.data,"zoomLevel"));
+                                if(!Double.isFinite(z)||z<3||z>24)z=18;
+                                return new JSONObject().put("center",extra).put("zoom",z-1).put("bearing",0)
+                                    .put("x",a[0]).put("y",a[1]).put("width",frame.getWidth()).put("height",frame.getHeight());
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
             JSONArray markers=features.optJSONArray("markers"),lines=features.optJSONArray("lines");
             if(markers==null || lines==null)return null;
             JSONArray points=new JSONArray();
@@ -540,7 +569,6 @@ public final class OsmMapBridge {
                     JSONArray line = nativeLine(optionalField(owner, name));
                     if (line != null) lines.put(line);
                 }
-                for(String name:new String[]{"r1","s1","v1"})append(markers,coordinate(optionalField(owner,name)));
                 if (lines.length() == 0) {
                     JSONArray line = modelLine(optionalField(owner, "a1"));
                     if (line != null) lines.put(line);
@@ -593,6 +621,16 @@ public final class OsmMapBridge {
         // Use the stock projection only to locate the fixed pin on screen, not
         // to choose its geographic position. Keep the existing UI's padding.
         private boolean legacyAnchor() {
+            // map_fragment.xml constrains the fixed pin to the guide view.
+            // Use the actual screen anchor rather than frozen Google projection.
+            try {
+                Object binding=optionalField(owner,"J1");
+                Object root=optionalField(binding,"a");
+                if(root instanceof View){
+                    double[] a=anchor(resourceView((View)root,"pin_marker"),resourceView((View)root,"guide_view"),frame);
+                    if(a!=null){pinX=a[0];pinY=a[1];return true;}
+                }
+            }catch(Exception ignored){}
             try {
                 Object cam = getCamera.invoke(map);
                 Object ll = field(cam, "a");

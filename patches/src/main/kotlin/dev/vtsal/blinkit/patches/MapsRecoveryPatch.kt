@@ -6,7 +6,6 @@ import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.SupportedAbi
 import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.patch
-import app.morphe.patcher.patch.stringOption
 
 private val mapsTarget = Compatibility(
     name = "Blinkit", packageName = "com.grofers.customerapp",
@@ -16,33 +15,19 @@ private val mapsTarget = Compatibility(
 )
 
 @Suppress("unused")
-val restoreMapsWithOwnKey = patch(
-    name = "Restore maps with your own API key",
-    description = "Uses your authorized Google Maps SDK for Android key. Leave the key blank to keep the original configuration.",
-    default = true
-) {
-    compatibleWith(mapsTarget)
-    val mapsKey by stringOption(
-        key = "mapsApiKey",
-        title = "Google Maps API key",
-        description = "Use your own Maps SDK for Android key. Restrict it to the patched app package and Morphe signing SHA-1. Billing must be enabled. Leave blank to skip key replacement. Do not share the key.",
-        required = false
-    )
-    execute {
-        document("AndroidManifest.xml").use { MapsManifestPolicy.replace(it, mapsKey) }
-    }
-}
-
-@Suppress("unused")
-val mapsDiagnosticControl = patch(
-    name = "Maps diagnostic control",
-    description = "Validates the Maps manifest without changing app features. For isolated diagnosis, select only this patch.",
+val preserveMapsConfiguration = patch(
+    name = "Preserve map configuration",
+    description = "Preserves Blinkit's existing Maps configuration during resource rebuilding.",
     default = true
 ) {
     compatibleWith(mapsTarget)
     execute {
-        // Exercise manifest decoding without changing the Maps key or adding
-        // extension code. The patcher can still rebuild and re-sign the APK.
-        document("AndroidManifest.xml").use { MapsManifestPolicy.entry(it) }
+        // Use only the value already present in the user's original APK.
+        // No credential option, hardcoded key, or change to signing identity.
+        document("res/values/strings.xml").use { strings ->
+            document("AndroidManifest.xml").use { manifest ->
+                MapsManifestPolicy.preserve(manifest, strings)
+            }
+        }
     }
 }

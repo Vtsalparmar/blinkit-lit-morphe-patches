@@ -2,6 +2,7 @@
 (function () {
     'use strict';
     let map = null, data = {markers:[],lines:[]}, hasTiles = false, fatal = false;
+    let independent=false, serial=-1, revision=0, lastLayout='';
     function applyFeatures() {
         if (!map || !map.getSource('vts-data')) return;
         const features = [];
@@ -20,13 +21,20 @@
     function camera(c) {
         if (fatal || !Array.isArray(c.center) || !Number.isFinite(c.zoom)) return;
         const options={center:c.center,zoom:Math.max(0,Math.min(24,c.zoom)),bearing:c.bearing,pitch:0,padding:padding(c)};
+        independent = Number.isInteger(c.serial);
+        if (independent) serial=c.serial;
         if (!map) {
             try {
                 map=new maplibregl.Map(Object.assign({
                     container:'map',style:'https://tiles.openfreemap.org/styles/liberty',
-                    interactive:false,attributionControl:false,renderWorldCopies:false,
+                    interactive:independent && c.interactive,attributionControl:false,renderWorldCopies:false,
+                    dragRotate:false,pitchWithRotate:false,touchPitch:false,
                     maxZoom:24,fadeDuration:0
                 },options));
+                if (independent) {
+                    map.touchZoomRotate.disableRotation();
+                    map.on('moveend',function(){revision++;});
+                }
                 map.on('load',function(){
                     map.addSource('vts-data',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
                     map.addLayer({id:'vts-route',type:'line',source:'vts-data',filter:['==',['geometry-type'],'LineString'],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#278548','line-width':4}});
@@ -41,9 +49,26 @@
             try { map.resize(); map.jumpTo(options); } catch(e) { fatal=true; }
         }
     }
+    function selection(c) {
+        if (!independent || !map || fatal) return null;
+        const key=[c.x,c.y,window.innerWidth,window.innerHeight,c.locked].join('/');
+        if(key!==lastLayout) {
+            map.resize();
+            // Preserve the coordinate under the existing native pin when the
+            // sheet changes size; never recenter on the old Google camera.
+            map.jumpTo({center:map.getCenter(),padding:padding(c)});
+            if(c.locked) {map.dragPan.disable();map.touchZoomRotate.disable();map.doubleClickZoom.disable();}
+            else {map.dragPan.enable();map.touchZoomRotate.enable();map.touchZoomRotate.disableRotation();map.doubleClickZoom.enable();}
+            lastLayout=key;
+        }
+        const point=map.unproject([window.innerWidth*c.x,window.innerHeight*c.y]);
+        return {serial:serial,revision:revision,lat:point.lat,lon:((point.lng+180)%360+360)%360-180,zoom:map.getZoom(),
+            moving:map.isMoving(),ready:ready()};
+    }
+    function ready(){return !!(map && hasTiles && !fatal && map.isStyleLoaded() && map.areTilesLoaded());}
     window.vtsMap = {
         camera:camera,
         features:function(f){data=f;applyFeatures();},
-        ready:function(){return !!(map && hasTiles && !fatal && map.isStyleLoaded() && map.areTilesLoaded());}
+        ready:ready, selection:selection
     };
 })();

@@ -49,6 +49,70 @@ public final class OsmMapBridge {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     // Main-thread only. Weak references and detach listeners prevent retaining activities.
     private static final Map<FrameLayout, WeakReference<Session>> SESSIONS = new WeakHashMap<>();
+    // A legacy fragment's requested and rendered coordinates are distinct.
+    // No world-map default, fabricated GPS coordinate or unverified pin is
+    // allowed to replace the app's selected address.
+    private static final Map<Object, LegacyState> LEGACY = new WeakHashMap<>();
+    private static final class LegacyState {
+        double lat, lon, zoom, chosenLat, chosenLon, chosenZoom;
+        boolean target, chosen, dispatching, pending = true, touching, announced;
+        int serial;
+        WeakReference<Session> session;
+    }
+    private static LegacyState legacy(Object owner) {
+        LegacyState s = LEGACY.get(owner);
+        if (s == null) { s = new LegacyState(); LEGACY.put(owner, s); }
+        return s;
+    }
+    private static boolean actual(double lat, double lon) {
+        return OsmGeometry.valid(lat, lon) && !(lat == 0 && lon == 0);
+    }
+    public static void legacyMove(Object owner, Object point, float zoom) {
+        if (owner == null || point == null || Looper.myLooper() != Looper.getMainLooper()) return;
+        try {
+            JSONArray pair = coordinate(point);
+            if (pair == null || !actual(pair.getDouble(1), pair.getDouble(0))) return;
+            LegacyState s = legacy(owner);
+            s.lat = pair.getDouble(1); s.lon = pair.getDouble(0);
+            s.zoom = Float.isFinite(zoom) && zoom >= 3 && zoom <= 24 ? zoom : 18;
+            s.target = true; s.pending = true; s.announced = false; s.serial++;
+        } catch (Exception ignored) { Log.w(TAG, "Invalid native camera target"); }
+    }
+    public static Object legacyCamera(Object owner) {
+        LegacyState s = LEGACY.get(owner);
+        if (s == null || !s.chosen) return null;
+        Session session = s.session == null ? null : s.session.get();
+        if (session == null || session.closed) return null;
+        try {
+            ClassLoader loader = owner.getClass().getClassLoader();
+            Class<?> latLng = Class.forName(LAT_LNG, false, loader);
+            Class<?> camera = Class.forName("com.google.android.gms.maps.model.CameraPosition", false, loader);
+            Object point = latLng.getConstructor(double.class, double.class).newInstance(s.chosenLat, s.chosenLon);
+            return camera.getConstructor(latLng, float.class, float.class, float.class)
+                .newInstance(point, (float)s.chosenZoom, 0f, 0f);
+        } catch (Exception | LinkageError ignored) { return null; }
+    }
+    public static boolean suppressLegacyIdle(Object callback) {
+        Object owner = optionalField(callback, "a");
+        LegacyState s = LEGACY.get(owner);
+        return s != null && !s.dispatching;
+    }
+    public static boolean allowLegacyConfirm(Object owner) {
+        LegacyState s = LEGACY.get(owner);
+        if (s == null) return true;
+        Session session = s.session == null ? null : s.session.get();
+        if (session == null || session.closed || !s.chosen || s.pending || s.touching || !session.visible) return false;
+        // The native address lookup must actually have produced the selected
+        // coordinates. Prevent confirming a stale response after a pan/search.
+        try {
+            Object address = optionalField(owner, "Q1");
+            if (address == null) return false;
+            double lat = number(call(address, "U")), lon = number(call(address, "Z"));
+            return actual(lat, lon) &&
+                Math.abs(lat-s.chosenLat) <= .0002 &&
+                Math.abs(OsmGeometry.wrapLongitude(lon-s.chosenLon)) <= .0002;
+        } catch (Exception | LinkageError ignored) { return false; }
+    }
     private OsmMapBridge() {}
 
     public static void attachView(Object owner, Object map) {
@@ -60,10 +124,12 @@ public final class OsmMapBridge {
     }
 
     public static void attachLegacy(Object owner, Object map) {
+        if (owner != null) legacy(owner);
         schedule(owner, map, 2, 0);
     }
 
     public static void observeLegacy(Object owner) {
+        if (owner != null) legacy(owner);
         schedule(owner, null, 2, 0);
     }
 
@@ -174,9 +240,16 @@ public final class OsmMapBridge {
     }
 
     private static final class PassiveWebView extends WebView {
-        PassiveWebView(FrameLayout frame) { super(frame.getContext()); }
-        // The underlying native map receives the original touch stream.
-        @Override public boolean dispatchTouchEvent(MotionEvent event) { return false; }
+        final Session session;
+        PassiveWebView(FrameLayout frame, Session session) { super(frame.getContext()); this.session = session; }
+        @Override public boolean dispatchTouchEvent(MotionEvent event) {
+            if (session.kind != 2 || !session.visible || session.lockedLegacy()) return false;
+            LegacyState s = session.legacyState;
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) { s.touching = true; s.pending = true; }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) s.touching = false;
+            return super.dispatchTouchEvent(event);
+        }
     }
 
     private static final class Session implements View.OnAttachStateChangeListener, Runnable {
@@ -188,6 +261,9 @@ public final class OsmMapBridge {
         final long started = android.os.SystemClock.uptimeMillis();
         String phase = "OSM-01";
         final Method getCamera, getProjection;
+        final LegacyState legacyState;
+        int sentSerial = -1, seenRevision = -1;
+        double pinX = Double.NaN, pinY = Double.NaN;
         boolean closed, loaded, pending, warned, visible;
         String lastCamera = "", lastFeatures = "";
         long featureTime;
@@ -195,7 +271,9 @@ public final class OsmMapBridge {
             frame = f; owner = o; map = m; kind = type;
             getCamera = map.getClass().getMethod("h");
             getProjection = map.getClass().getMethod("i");
-            web = new PassiveWebView(frame);
+            legacyState = type == 2 ? legacy(o) : null;
+            if (legacyState != null) legacyState.session = new WeakReference<>(this);
+            web = new PassiveWebView(frame, this);
             status = new TextView(frame.getContext());
             status.setTextColor(Color.WHITE);
             status.setTextSize(11);
@@ -211,9 +289,9 @@ public final class OsmMapBridge {
             try {
                 web.setBackgroundColor(Color.TRANSPARENT);
                 web.setAlpha(0f);
-                web.setClickable(false);
+                web.setClickable(kind == 2);
                 web.setFocusable(false);
-                web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                web.setImportantForAccessibility(kind == 2 ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
                 WebSettings s = web.getSettings();
                 s.setJavaScriptEnabled(true);
                 s.setAllowFileAccess(false);
@@ -340,12 +418,114 @@ public final class OsmMapBridge {
             return new JSONObject().put("markers", markers).put("lines", lines);
         }
 
+        boolean lockedLegacy() { return Boolean.TRUE.equals(optionalField(owner, "R1")); }
+        private void legacyCallback(boolean idle) {
+            LegacyState s = legacyState;
+            try {
+                Class<?> callback = Class.forName("com.blinkit.consumerapp.ui.screens.address.map.h", false, owner.getClass().getClassLoader());
+                Object listener = callback.getConstructor(owner.getClass()).newInstance(owner);
+                if (idle) {
+                    s.dispatching = true;
+                    try { callback.getMethod("c").invoke(listener); }
+                    finally { s.dispatching = false; }
+                } else {
+                    callback.getMethod("b", int.class).invoke(listener, 1);
+                }
+            } catch (Exception | LinkageError ignored) {
+                s.dispatching = false;
+                Log.w(TAG, "Native address callback unavailable");
+            }
+        }
+        private void announceLegacyMove() {
+            if (!legacyState.announced) {
+                legacyState.announced = true;
+                legacyCallback(false);
+            }
+        }
+        // Use the stock projection only to locate the fixed pin on screen, not
+        // to choose its geographic position. Keep the existing UI's padding.
+        private boolean legacyAnchor() {
+            try {
+                Object cam = getCamera.invoke(map);
+                Object ll = field(cam, "a");
+                Object projection = getProjection.invoke(map);
+                Point p = (Point)projection.getClass().getMethod("A", ll.getClass()).invoke(projection, ll);
+                double x = (double)p.x / frame.getWidth(), y = (double)p.y / frame.getHeight();
+                if (x >= .05 && x <= .95 && y >= .05 && y <= .95) { pinX=x; pinY=y; }
+            } catch (Exception ignored) {}
+            return Double.isFinite(pinX) && Double.isFinite(pinY);
+        }
+        private void seedLegacy() {
+            LegacyState s = legacyState;
+            if (s.target) return;
+            // A genuine existing address is a valid seed if the app's i4
+            // camera request arrived before this renderer attached.
+            try {
+                Object address = optionalField(owner, "Q1");
+                if (address == null) return;
+                double lat = number(call(address, "U")), lon = number(call(address, "Z"));
+                if (!actual(lat, lon)) return;
+                s.lat=lat; s.lon=lon; s.zoom=18; s.target=true; s.pending=true; s.serial++;
+            } catch (Exception ignored) {}
+        }
+        private void runLegacy() {
+            LegacyState s = legacyState;
+            seedLegacy();
+            if (!s.target || !legacyAnchor()) { phase="OSM-02"; return; }
+            try {
+                String command = "(function(){if(!window.vtsMap)return null;";
+                final int request = s.serial;
+                if (sentSerial != request) {
+                    s.pending = true;
+                    announceLegacyMove();
+                    JSONObject target = new JSONObject().put("center", coordinate(s.lat,s.lon))
+                        .put("zoom", Math.max(2,s.zoom-1)).put("bearing",0)
+                        .put("x",pinX).put("y",pinY).put("interactive",!lockedLegacy())
+                        .put("serial",request);
+                    command += "window.vtsMap.camera(" + target + ");";
+                }
+                JSONObject layout = new JSONObject().put("x",pinX).put("y",pinY).put("locked",lockedLegacy());
+                command += "return window.vtsMap.selection(" + layout + ");})()";
+                pending = true;
+                web.evaluateJavascript(command, raw -> {
+                    pending = false;
+                    if (closed || request != s.serial) return;
+                    try {
+                        if (raw == null || "null".equals(raw)) { phase="OSM-03"; return; }
+                        JSONObject result = new JSONObject(raw);
+                        if (result.optInt("serial",-1) != request) { phase="OSM-03"; return; }
+                        sentSerial = request;
+                        boolean ready = result.optBoolean("ready");
+                        boolean moving = result.optBoolean("moving") || s.touching;
+                        int revision = result.optInt("revision",-1);
+                        if (ready && !visible) {
+                            visible=true; web.setAlpha(1f); Log.i(TAG,"Independent address map visible");
+                        }
+                        if (moving || revision != seenRevision) {
+                            s.pending=true;
+                            announceLegacyMove();
+                        }
+                        if (!ready || moving) { phase="OSM-04"; return; }
+                        double lat=result.optDouble("lat",Double.NaN), lon=result.optDouble("lon",Double.NaN);
+                        double zoom=result.optDouble("zoom",Double.NaN)+1;
+                        if (!actual(lat,lon) || !Double.isFinite(zoom) || zoom<3 || zoom>24) return;
+                        boolean changed = !s.chosen || Math.abs(s.chosenLat-lat)>1e-7 ||
+                            Math.abs(OsmGeometry.wrapLongitude(s.chosenLon-lon))>1e-7;
+                        boolean notify = changed || seenRevision != revision || s.announced;
+                        s.chosenLat=lat; s.chosenLon=lon; s.chosenZoom=zoom;
+                        s.chosen=true; s.pending=false; s.announced=false; seenRevision=revision;
+                        if (notify) legacyCallback(true);
+                    } catch (Exception ignored) { phase="OSM-03"; sentSerial=-1; }
+                });
+            } catch (Exception | LinkageError ignored) { pending=false; phase="OSM-02"; }
+        }
         @Override public void run() {
             if (closed) return;
             if (!frame.isAttachedToWindow()) { close(); return; }
             if (loaded && !pending && frame.isShown() && frame.getWidth() > 0 && frame.getHeight() > 0
                     && frame.getWindowVisibility() == View.VISIBLE) {
-                try {
+                if (kind == 2) runLegacy();
+                else try {
                     JSONObject c = camera();
                     if (c == null) {
                         phase = "OSM-02";
@@ -416,6 +596,11 @@ public final class OsmMapBridge {
             frame.removeOnAttachStateChangeListener(this);
             WeakReference<Session> ref = SESSIONS.get(frame);
             if (ref != null && ref.get() == this) SESSIONS.remove(frame);
+            if (legacyState != null && legacyState.session != null && legacyState.session.get() == this) {
+                legacyState.session = null;
+                legacyState.chosen = false;
+                legacyState.pending = true;
+            }
             try {
                 web.stopLoading();
                 if (status.getParent() == frame) frame.removeView(status);

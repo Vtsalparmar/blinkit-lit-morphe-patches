@@ -23,6 +23,10 @@ public final class OsmGeometry {
     // locked native camera and missing pin anchor allows a temporary
     // visual-only fallback. As soon as native interaction becomes
     // available, the normal interactive mode is restored.
+    public static double reviewZoom(double nativeZoom) {
+        if(!Double.isFinite(nativeZoom)||nativeZoom<3||nativeZoom>24)return 16;
+        return Math.max(14.5,Math.min(16.5,nativeZoom-1));
+    }
     public static boolean previewSurface(boolean reviewHeading,boolean configMarker,boolean nativeLocked,boolean pinAnchor) {
         return reviewHeading||(configMarker&&nativeLocked&&!pinAnchor);
     }

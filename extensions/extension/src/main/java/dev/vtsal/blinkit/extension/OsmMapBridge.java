@@ -228,7 +228,8 @@ public final class OsmMapBridge {
     }
     private static JSONArray marker(Object data) {
         if (data == null || !MARKER_DATA.equals(data.getClass().getName())) return null;
-        return coordinate(number(optionalField(data, "latitude")), number(optionalField(data, "longitude")));
+        double lat=number(optionalField(data,"latitude")),lon=number(optionalField(data,"longitude"));
+        return actual(lat,lon)?coordinate(lat,lon):null;
     }
     private static boolean addressScreen(View view) {
         for (ViewParent p = view.getParent(); p instanceof View; p = p.getParent()) {
@@ -299,6 +300,7 @@ public final class OsmMapBridge {
         boolean recovering;
         String lastCamera = "", lastFeatures = "";
         long featureTime;
+        JSONObject cachedFeatures;
         Session(FrameLayout f, Object o, Object m, int type) throws ReflectiveOperationException {
             frame = f; owner = o; map = m; kind = type;
             getCamera = map.getClass().getMethod("h");
@@ -437,6 +439,43 @@ public final class OsmMapBridge {
                 .put("x", (double)center.x / frame.getWidth())
                 .put("y", (double)center.y / frame.getHeight())
                 .put("width", frame.getWidth()).put("height", frame.getHeight());
+        }
+
+        // Read-only maps can use real marker/route bounds without Google's camera.
+        // Never use these bounds to choose an interactive delivery address.
+        private JSONObject modelCamera(JSONObject features) throws Exception {
+            if(kind==2 || (kind==0 && addressScreen(frame)))return null;
+            JSONArray markers=features.optJSONArray("markers"),lines=features.optJSONArray("lines");
+            if(markers==null || lines==null)return null;
+            JSONArray points=new JSONArray();
+            for(int i=0;i<markers.length();i++)points.put(markers.getJSONArray(i));
+            for(int i=0;i<lines.length();i++){
+                JSONArray line=lines.getJSONArray(i);
+                for(int j=0;j<line.length()&&points.length()<10000;j++)points.put(line.getJSONArray(j));
+            }
+            if(points.length()==0)return null;
+            double ref=points.getJSONArray(0).getDouble(0);
+            double minX=Double.POSITIVE_INFINITY,maxX=Double.NEGATIVE_INFINITY,minY=Double.POSITIVE_INFINITY,maxY=Double.NEGATIVE_INFINITY;
+            for(int i=0;i<points.length();i++){
+                JSONArray p=points.getJSONArray(i);
+                double lon=p.getDouble(0),lat=p.getDouble(1);
+                if(!actual(lat,lon))continue;
+                double x=(ref+OsmGeometry.wrapLongitude(lon-ref))/360.0;
+                double y=Math.log(Math.tan(Math.PI/4+Math.toRadians(lat)/2))/(2*Math.PI);
+                minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+            }
+            if(!Double.isFinite(minX)||maxX-minX>.5)return null;
+            double density=frame.getResources().getDisplayMetrics().density;
+            double w=Math.max(80,frame.getWidth()/density-80),h=Math.max(80,frame.getHeight()/density-80);
+            double spanX=maxX-minX,spanY=maxY-minY;
+            double zoom=Math.min(17,Math.min(Math.log(w/(512*Math.max(1e-9,spanX)))/Math.log(2),
+                Math.log(h/(512*Math.max(1e-9,spanY)))/Math.log(2)));
+            double lon=OsmGeometry.wrapLongitude((minX+maxX)*180);
+            double lat=Math.toDegrees(2*Math.atan(Math.exp((minY+maxY)*Math.PI))-Math.PI/2);
+            if(!actual(lat,lon)||!Double.isFinite(zoom)||zoom<0)return null;
+            return new JSONObject().put("center",coordinate(lat,lon)).put("zoom",zoom)
+                .put("bearing",0).put("x",.5).put("y",.5)
+                .put("width",frame.getWidth()).put("height",frame.getHeight());
         }
 
         private JSONObject features() throws Exception {
@@ -593,7 +632,12 @@ public final class OsmMapBridge {
                     && frame.getWindowVisibility() == View.VISIBLE) {
                 if (kind == 2) runLegacy();
                 else try {
-                    JSONObject c = camera();
+                    long now=android.os.SystemClock.uptimeMillis();
+                    if(cachedFeatures==null||now-featureTime>=500){
+                        cachedFeatures=features();featureTime=now;
+                    }
+                    JSONObject c=modelCamera(cachedFeatures);
+                    if(c==null){try{c=camera();}catch(Exception|LinkageError ignored){}}
                     if (c == null) {
                         phase = "OSM-02";
                         visible = false;
@@ -601,13 +645,9 @@ public final class OsmMapBridge {
                         lastCamera = "";
                     } else {
                         String cameraJson = c.toString();
-                        long now = android.os.SystemClock.uptimeMillis();
                         String featureJson = "";
-                        if (now - featureTime >= 500) {
-                            featureTime = now;
-                            String next = features().toString();
-                            if (!next.equals(lastFeatures)) { featureJson = next; }
-                        }
+                        String next=cachedFeatures.toString();
+                        if(!next.equals(lastFeatures))featureJson=next;
                         String command = "(function(){if(!window.vtsMap)return 0;";
                         if (!cameraJson.equals(lastCamera)) {
                             command += "window.vtsMap.camera(" + cameraJson + ");";

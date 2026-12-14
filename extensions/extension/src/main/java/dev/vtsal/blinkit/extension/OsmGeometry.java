@@ -18,6 +18,14 @@ public final class OsmGeometry {
         }
         return Double.NaN;
     }
+    // A verified review heading explicitly selects a read-only preview.
+    // If the heading is custom-rendered, a real config marker plus a
+    // locked native camera and missing pin anchor allows a temporary
+    // visual-only fallback. As soon as native interaction becomes
+    // available, the normal interactive mode is restored.
+    public static boolean previewSurface(boolean reviewHeading,boolean configMarker,boolean nativeLocked,boolean pinAnchor) {
+        return reviewHeading||(configMarker&&nativeLocked&&!pinAnchor);
+    }
     public static boolean valid(double lat, double lon) {
         return Double.isFinite(lat) && Double.isFinite(lon) &&
             lat >= -85.05112878 && lat <= 85.05112878 && lon >= -180 && lon <= 180;

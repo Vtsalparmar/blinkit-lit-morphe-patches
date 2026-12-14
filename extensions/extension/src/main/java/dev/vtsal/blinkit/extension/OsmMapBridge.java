@@ -49,6 +49,28 @@ public final class OsmMapBridge {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     // Main-thread only. Weak references and detach listeners prevent retaining activities.
     private static final Map<FrameLayout, WeakReference<Session>> SESSIONS = new WeakHashMap<>();
+    private static final Map<FrameLayout, Attachment> ATTACHMENTS = new WeakHashMap<>();
+    private static final Map<FrameLayout,Integer> RESTART_COUNTS=new WeakHashMap<>();
+    private static final class Attachment implements View.OnAttachStateChangeListener {
+        final WeakReference<Object> owner, map;
+        final int kind;
+        Attachment(Object o,Object m,int k) {owner=new WeakReference<>(o);map=new WeakReference<>(m);kind=k;}
+        public void onViewAttachedToWindow(View v) {
+            Object o=owner.get(), m=map.get();
+            if(o!=null) {RESTART_COUNTS.remove(v);schedule(o,m,kind,0);}
+        }
+        public void onViewDetachedFromWindow(View v) {}
+    }
+    private static void watch(FrameLayout frame,Object owner,Object map,int kind) {
+        Attachment old=ATTACHMENTS.get(frame);
+        if(old!=null && old.owner.get()==owner && old.map.get()==map && old.kind==kind) return;
+        if(old!=null) frame.removeOnAttachStateChangeListener(old);
+        Attachment next=new Attachment(owner,map,kind);
+        ATTACHMENTS.put(frame,next); frame.addOnAttachStateChangeListener(next);
+    }
+    public static void observeView(Object owner) {
+        if(owner!=null) schedule(owner,optionalField(owner,"e"),0,0);
+    }
     // A legacy fragment's requested and rendered coordinates are distinct.
     // No world-map default, fabricated GPS coordinate or unverified pin is
     // allowed to replace the app's selected address.
@@ -73,8 +95,10 @@ public final class OsmMapBridge {
             JSONArray pair = coordinate(point);
             if (pair == null || !actual(pair.getDouble(1), pair.getDouble(0))) return;
             LegacyState s = legacy(owner);
-            s.lat = pair.getDouble(1); s.lon = pair.getDouble(0);
-            s.zoom = Float.isFinite(zoom) && zoom >= 3 && zoom <= 24 ? zoom : 18;
+            double lat=pair.getDouble(1),lon=pair.getDouble(0);
+            double z=Float.isFinite(zoom) && zoom >= 3 && zoom <= 24 ? zoom : 18;
+            if(s.target && Math.abs(s.lat-lat)<1e-7 && Math.abs(OsmGeometry.wrapLongitude(s.lon-lon))<1e-7 && Math.abs(s.zoom-z)<.01 && s.pending) return;
+            s.lat=lat;s.lon=lon;s.zoom=z;
             s.target = true; s.pending = true; s.announced = false; s.serial++;
         } catch (Exception ignored) { Log.w(TAG, "Invalid native camera target"); }
     }
@@ -134,10 +158,11 @@ public final class OsmMapBridge {
     }
 
     private static void schedule(Object owner, Object map, int kind, int attempt) {
-        if (owner == null || (map == null && kind != 2)) return;
+        if (owner == null || (map == null && kind == 1)) return;
         MAIN.postDelayed(() -> {
             try {
-                Object current = kind == 2 ? optionalField(owner, "T1") : map;
+                Object current = kind == 2 ? optionalField(owner, "T1") : kind == 0 ? optionalField(owner,"e") : map;
+                if(current==null && kind==0) current=map;
                 Object container = kind == 1 ? ((Fragment) owner).getView() :
                     optionalField(owner, kind == 2 ? "b2" : "d");
                 if (current == null) {
@@ -152,7 +177,9 @@ public final class OsmMapBridge {
                 }
                 FrameLayout frame = (FrameLayout) container;
                 if (kind != 1 && !MAP_VIEW.equals(frame.getClass().getName())) return;
-                if (!frame.isAttachedToWindow() || frame.getWidth() == 0 || frame.getHeight() == 0) {
+                watch(frame,owner,current,kind);
+                if (!frame.isAttachedToWindow()) return;
+                if (frame.getWidth() == 0 || frame.getHeight() == 0) {
                     if (attempt < 40) schedule(owner, map, kind, attempt + 1);
                     else Log.w(TAG, "Native map container unavailable");
                     return;
@@ -160,7 +187,7 @@ public final class OsmMapBridge {
                 WeakReference<Session> ref = SESSIONS.get(frame);
                 Session previous = ref == null ? null : ref.get();
                 if (previous != null) {
-                    if (previous.map == current && !previous.closed) return;
+                    if (previous.map == current && !previous.closed && previous.web.getParent()==frame) return;
                     previous.close();
                 }
                 Session session = new Session(frame, owner, current, kind);
@@ -175,9 +202,11 @@ public final class OsmMapBridge {
 
     private static Object field(Object object, String name) throws ReflectiveOperationException {
         if (object == null) return null;
-        Field f = object.getClass().getDeclaredField(name);
-        f.setAccessible(true);
-        return f.get(object);
+        for(Class<?> type=object.getClass();type!=null;type=type.getSuperclass()){
+            try { Field f=type.getDeclaredField(name);f.setAccessible(true);return f.get(object); }
+            catch(NoSuchFieldException ignored){}
+        }
+        throw new NoSuchFieldException(name);
     }
     private static Object optionalField(Object o, String name) {
         try { return field(o, name); } catch (Exception ignored) { return null; }
@@ -265,6 +294,9 @@ public final class OsmMapBridge {
         int sentSerial = -1, seenRevision = -1;
         double pinX = Double.NaN, pinY = Double.NaN;
         boolean closed, loaded, pending, warned, visible;
+        int reloads, evaluation;
+        long pendingSince, lastHealthy=android.os.SystemClock.uptimeMillis();
+        boolean recovering;
         String lastCamera = "", lastFeatures = "";
         long featureTime;
         Session(FrameLayout f, Object o, Object m, int type) throws ReflectiveOperationException {
@@ -327,12 +359,13 @@ public final class OsmMapBridge {
                     @Override public void onPageFinished(WebView v, String url) {
                         if (!closed && (ORIGIN + "index.html").equals(url)) {
                             loaded = true;
+                            lastHealthy=android.os.SystemClock.uptimeMillis();
                             phase = "OSM-02";
                             Log.i(TAG, "Local map document loaded");
                         }
                     }
                     @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail detail) {
-                        close();
+                        restart();
                         return true;
                     }
                 });
@@ -346,6 +379,28 @@ public final class OsmMapBridge {
             } catch (RuntimeException | LinkageError e) {
                 close();
             }
+        }
+        void restart() {
+            if(closed) return;
+            Integer count=RESTART_COUNTS.get(frame);
+            int n=count==null?0:count;
+            if(n>=2){close();return;}
+            RESTART_COUNTS.put(frame,n+1);
+            close();
+            if(frame.isAttachedToWindow()) MAIN.postDelayed(()->schedule(owner,map,kind,0),500);
+        }
+        void reload() {
+            if(closed || recovering || reloads>=2) return;
+            reloads++;recovering=true;loaded=false;pending=false;evaluation++;
+            sentSerial=-1;seenRevision=-1;lastCamera="";lastFeatures="";
+            if(legacyState!=null){
+                if(legacyState.chosen && !legacyState.pending){legacyState.lat=legacyState.chosenLat;legacyState.lon=legacyState.chosenLon;legacyState.zoom=legacyState.chosenZoom;}
+                legacyState.pending=true;
+            }
+            visible=false;web.setAlpha(0f);
+            lastHealthy=android.os.SystemClock.uptimeMillis();
+            try{web.loadUrl(ORIGIN+"index.html");}catch(RuntimeException ignored){restart();}
+            recovering=false;
         }
         private WebResourceResponse blocked() {
             return new WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", java.util.Collections.emptyMap(),
@@ -487,25 +542,33 @@ public final class OsmMapBridge {
                 JSONObject layout = new JSONObject().put("x",pinX).put("y",pinY).put("locked",lockedLegacy());
                 command += "return window.vtsMap.selection(" + layout + ");})()";
                 pending = true;
+                pendingSince=android.os.SystemClock.uptimeMillis();
+                final int token=++evaluation;
                 web.evaluateJavascript(command, raw -> {
+                    if(closed||token!=evaluation)return;
                     pending = false;
-                    if (closed || request != s.serial) return;
+                    if (request != s.serial) return;
                     try {
-                        if (raw == null || "null".equals(raw)) { phase="OSM-03"; return; }
+                        if (raw == null || "null".equals(raw)) { phase="OSM-03"; sentSerial=-1; return; }
                         JSONObject result = new JSONObject(raw);
-                        if (result.optInt("serial",-1) != request) { phase="OSM-03"; return; }
+                        if(result.optBoolean("fatal")) {reload();return;}
+                        if (result.optInt("serial",-1) != request) { phase="OSM-03";sentSerial=-1; return; }
                         sentSerial = request;
                         boolean ready = result.optBoolean("ready");
                         boolean moving = result.optBoolean("moving") || s.touching;
                         int revision = result.optInt("revision",-1);
-                        if (ready && !visible) {
-                            visible=true; web.setAlpha(1f); Log.i(TAG,"Independent address map visible");
+                        if (ready) {
+                            lastHealthy=android.os.SystemClock.uptimeMillis();
+                            if(!visible) Log.i(TAG,"Independent address map visible");
+                            visible=true;web.setAlpha(1f);
+                        } else if(visible) {
+                            web.setAlpha(1f);
                         }
                         if (moving || revision != seenRevision) {
                             s.pending=true;
                             announceLegacyMove();
                         }
-                        if (!ready || moving) { phase="OSM-04"; return; }
+                        if (!ready || moving || !result.optBoolean("settled",ready)) { phase="OSM-04"; return; }
                         double lat=result.optDouble("lat",Double.NaN), lon=result.optDouble("lon",Double.NaN);
                         double zoom=result.optDouble("zoom",Double.NaN)+1;
                         if (!actual(lat,lon) || !Double.isFinite(zoom) || zoom<3 || zoom>24) return;
@@ -522,6 +585,10 @@ public final class OsmMapBridge {
         @Override public void run() {
             if (closed) return;
             if (!frame.isAttachedToWindow()) { close(); return; }
+            if(web.getParent()!=frame){restart();return;}
+            long nowTick=android.os.SystemClock.uptimeMillis();
+            if(pending && nowTick-pendingSince>5000){pending=false;evaluation++;sentSerial=-1;lastCamera="";}
+            if(frame.isShown() && !pending && nowTick-lastHealthy>25000 && (kind!=2 || !legacyState.touching)) reload();
             if (loaded && !pending && frame.isShown() && frame.getWidth() > 0 && frame.getHeight() > 0
                     && frame.getWindowVisibility() == View.VISIBLE) {
                 if (kind == 2) runLegacy();
@@ -547,12 +614,16 @@ public final class OsmMapBridge {
 
                         }
                         if (!featureJson.isEmpty()) command += "window.vtsMap.features(" + featureJson + ");";
-                        command += "return window.vtsMap.ready()?2:1;})()";
+                        command += "return window.vtsMap.failed()?3:(window.vtsMap.ready()?2:1);})()";
                         final String sentFeatures = featureJson;
                         pending = true;
+                        pendingSince=android.os.SystemClock.uptimeMillis();
+                        final int token=++evaluation;
                         web.evaluateJavascript(command, result -> {
+                            if(closed||token!=evaluation)return;
                             pending = false;
                             if (!closed) {
+                                if("3".equals(result)){reload();return;}
                                 boolean ready = "2".equals(result);
                                 if (ready || "1".equals(result)) {
                                     lastCamera = cameraJson;
@@ -563,9 +634,11 @@ public final class OsmMapBridge {
                                     lastFeatures = "";
                                     phase = "OSM-03";
                                 }
-                                web.setAlpha(ready ? 1f : 0f);
-                                if (ready && !visible) Log.i(TAG, "Independent map visible");
-                                visible = ready;
+                                if(ready){
+                                    lastHealthy=android.os.SystemClock.uptimeMillis();
+                                    if(!visible) Log.i(TAG,"Independent map visible");
+                                    visible=true;web.setAlpha(1f);
+                                }
                             }
                         });
                     }
@@ -577,9 +650,7 @@ public final class OsmMapBridge {
                     lastCamera = "";
                     if (!warned) { warned = true; Log.w(TAG, "Stock camera unavailable; native map retained"); }
                 }
-            } else if (!frame.isShown()) {
-                web.setAlpha(0f);
-            }
+            } // Parent visibility already controls children; do not clear overlay alpha.
             // Visible, non-sensitive test diagnostic only after a prolonged failure.
             boolean showFailure = !visible && frame.isShown() &&
                 android.os.SystemClock.uptimeMillis() - started >= 10000;
@@ -597,7 +668,11 @@ public final class OsmMapBridge {
             WeakReference<Session> ref = SESSIONS.get(frame);
             if (ref != null && ref.get() == this) SESSIONS.remove(frame);
             if (legacyState != null && legacyState.session != null && legacyState.session.get() == this) {
+                if(legacyState.chosen && !legacyState.pending){
+                    legacyState.lat=legacyState.chosenLat;legacyState.lon=legacyState.chosenLon;legacyState.zoom=legacyState.chosenZoom;
+                }
                 legacyState.session = null;
+                legacyState.touching = false;
                 legacyState.chosen = false;
                 legacyState.pending = true;
             }

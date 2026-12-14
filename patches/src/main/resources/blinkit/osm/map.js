@@ -3,7 +3,7 @@
     'use strict';
     let map = null, data = {markers:[],lines:[]}, hasTiles = false, fatal = false;
     let independent=false, serial=-1, revision=0, lastLayout='', layoutOnly=false, preview=false;
-    let reviewHome=null, reviewPin=null, reviewSize='', lastBrowse=0;
+    let reviewHome=null, reviewPin=null, reviewSize='', lastBrowse=0, labelCount=-1, assetErrors=0;
     function applyReviewMarker() {
         if(!preview||!map)return;
         const point=data.markers[0];
@@ -107,7 +107,14 @@
                     applyFeatures();
                 });
                 map.on('sourcedata',function(e){if(e.sourceId !== 'vts-data' && e.tile && e.isSourceLoaded) hasTiles=true;});
-                map.on('idle',function(){if(map.isStyleLoaded() && map.areTilesLoaded() && !fatal) hasTiles=true;});
+                map.on('idle',function(){
+                    if(map.isStyleLoaded() && map.areTilesLoaded() && !fatal)hasTiles=true;
+                    if(preview)try{
+                        const ids=map.getStyle().layers.filter(l=>l.type==='symbol'&&l.layout?.['text-field']).map(l=>l.id);
+                        labelCount=ids.length?map.queryRenderedFeatures({layers:ids}).length:0;
+                    }catch(e){}
+                });
+                map.on('error',function(){if(preview)assetErrors=Math.min(999,assetErrors+1);});
                 map.on('webglcontextlost',function(){fatal=true;hasTiles=false;});
             } catch(e) { fatal=true; }
         } else {
@@ -147,6 +154,6 @@
         camera:camera,
         features:function(f){data=f;applyFeatures();},
         ready:ready, settled:settled, selection:selection, failed:function(){return fatal;},
-        resizePreview:resizePreview, browsing:function(){return !!(preview&&map&&(map.isMoving()||Date.now()-lastBrowse<8000));}, resetPreview:resetPreview
+        resizePreview:resizePreview, reviewStats:function(){return {labels:labelCount,errors:assetErrors};}, browsing:function(){return !!(preview&&map&&(map.isMoving()||Date.now()-lastBrowse<8000));}, resetPreview:resetPreview
     };
 })();

@@ -58,7 +58,7 @@ public final class OsmMapBridge {
                 .append(" vis=").append(s.visible?1:0).append(" a=").append(Math.round(s.web.getAlpha()*100))
                 .append(" target=").append(s.legacyState!=null&&s.legacyState.target?1:0)
                 .append(" lock=").append(s.legacyState!=null&&s.lockedLegacy()?1:0)
-                .append(" mode=").append(s.directPreview?"preview":"nested");
+                .append(" mode=").append(s.directPreview?"browse":"nested");
         }
         return out.toString();
     }
@@ -631,7 +631,21 @@ public final class OsmMapBridge {
         final Session session;
         PassiveWebView(FrameLayout frame, Session session) { super(frame.getContext()); this.session = session; }
         @Override public boolean dispatchTouchEvent(MotionEvent event) {
-            if(session.directPreview && session.visible)return true;
+            if(session.directPreview && session.visible){
+                // Browsing is independent of the delivery pin. Forward the
+                // original gesture stream, including multi-touch, to MapLibre.
+                int action=event.getActionMasked();
+                if(action==MotionEvent.ACTION_DOWN){
+                    session.legacyState.touching=true;
+                    if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                boolean handled=super.dispatchTouchEvent(event);
+                if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+                    session.legacyState.touching=false;
+                    if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);
+                }
+                return handled;
+            }
             if (session.legacyState==null || !session.visible || session.lockedLegacy()) return false;
             LegacyState s = session.legacyState;
             int action = event.getActionMasked();
@@ -1027,11 +1041,12 @@ public final class OsmMapBridge {
                 phase="OSM-05";visible=false;web.setAlpha(0f);return;
             }
             try{
-                double z=Double.isFinite(s.zoom)&&s.zoom>=3&&s.zoom<=24?s.zoom:18;
+                // Start at neighbourhood scale; the user can zoom in to the
+                // exact pin. Do not include layout dimensions in the target
+                // identity, or a sheet resize would recenter a browsed map.
                 JSONObject target=new JSONObject().put("center",coordinate(lat,lon))
-                    .put("zoom",Math.max(2,z-1)).put("bearing",0)
-                    .put("x",.5).put("y",.5).put("preview",true).put("interactive",false)
-                    .put("width",frame.getWidth()).put("height",frame.getHeight());
+                    .put("zoom",OsmGeometry.reviewZoom(s.zoom)).put("bearing",0)
+                    .put("x",.5).put("y",.5).put("preview",true).put("interactive",true);
                 String cameraJson=target.toString();
                 JSONObject fixed=new JSONObject().put("markers",new JSONArray().put(coordinate(lat,lon))).put("lines",new JSONArray());
                 String featureJson=fixed.toString();
@@ -1039,7 +1054,7 @@ public final class OsmMapBridge {
                 if(changed){visible=false;web.setAlpha(0f);}
                 String command="(function(){if(!window.vtsMap)return 0;";
                 if(changed)command+="window.vtsMap.camera("+cameraJson+");window.vtsMap.features("+featureJson+");";
-                command+="return window.vtsMap.failed()?3:(window.vtsMap.ready()?(window.vtsMap.settled()?2:4):1);})()";
+                command+="window.vtsMap.resizePreview();return window.vtsMap.failed()?3:(window.vtsMap.ready()?(window.vtsMap.settled()?2:(window.vtsMap.browsing()?5:4)):1);})()";
                 final int request=s.serial,token=++evaluation;
                 pending=true;pendingSince=android.os.SystemClock.uptimeMillis();
                 web.evaluateJavascript(command,raw->{
@@ -1047,13 +1062,13 @@ public final class OsmMapBridge {
                     pending=false;
                     if(request!=s.serial)return;
                     if("3".equals(raw)){reload();return;}
-                    if("1".equals(raw)||"2".equals(raw)||"4".equals(raw)){
+                    if("1".equals(raw)||"2".equals(raw)||"4".equals(raw)||"5".equals(raw)){
                         lastCamera=cameraJson;lastFeatures=featureJson;phase="OSM-04";
                     }else{lastCamera="";lastFeatures="";phase="OSM-03";return;}
                     // Do not show a previous address while the new preview
                     // tiles load. Once displayed, preserve it during refresh.
-                    if("2".equals(raw)||("4".equals(raw)&&visible)){
-                        if("2".equals(raw))lastHealthy=android.os.SystemClock.uptimeMillis();
+                    if("2".equals(raw)||(("4".equals(raw)||"5".equals(raw))&&visible)){
+                        if("2".equals(raw)||"5".equals(raw))lastHealthy=android.os.SystemClock.uptimeMillis();
                         visible=true;phase="OSM-READY";web.setAlpha(1f);
                     }
                 });
@@ -1141,7 +1156,7 @@ public final class OsmMapBridge {
                     schedule(owner,nativeMap,3,0);frame.postDelayed(this,180);return;
                 }
             }
-            if(pending && nowTick-pendingSince>5000){pending=false;evaluation++;sentSerial=-1;lastCamera="";}
+            if(pending && nowTick-pendingSince>5000){pending=false;evaluation++;sentSerial=-1;if(!directPreview||!visible)lastCamera="";}
             if(frame.isShown() && !pending && nowTick-lastHealthy>25000 && (legacyState==null || !legacyState.touching)) reload();
             if (loaded && !pending && frame.isShown() && frame.getWidth() > 0 && frame.getHeight() > 0
                     && frame.getWindowVisibility() == View.VISIBLE) {

@@ -40,6 +40,13 @@ private object LegacyCameraIdle : Fingerprint(
 private object LegacyConfirm : Fingerprint(definingClass = LEGACY, name = "Z3",
     parameters = emptyList(), returnType = "V")
 
+private const val SNIPPET = "Lcom/blinkit/commons/ui/ui/snippets/mapSnippet/MapSnippetVH;"
+private const val SNIPPET_DATA = "Lcom/blinkit/commons/ui/ui/snippets/mapSnippet/MapSnippetData;"
+private object MapSnippetBind : Fingerprint(definingClass = SNIPPET, name = "setData",
+    parameters = listOf(SNIPPET_DATA), returnType = "V")
+private object CrystalCreate : Fingerprint(definingClass = CRYSTAL, name = "onCreateView",
+    parameters = listOf("Landroid/view/LayoutInflater;", "Landroid/view/ViewGroup;", "Landroid/os/Bundle;"),
+    returnType = "Landroid/view/View;")
 private object NativeMapAttached : Fingerprint(definingClass = BMAP, name = "onAttachedToWindow",
     parameters = emptyList(), returnType = "V")
 private object NativeMapData : Fingerprint(definingClass = BMAP, name = "setData",
@@ -106,7 +113,7 @@ val openStreetMap = patch(
         // S3 installs b2 into the actual screen hierarchy; Z2 creates it earlier.
         val bind = LegacyMapBind.method
         check(bind.accessFlags == 0x11 && bind.implementation?.registerCount == 29)
-        bind.addInstructions(0, "invoke-static/range {p0 .. p0}, $BRIDGE->observeLegacy(Ljava/lang/Object;)V")
+        bind.addInstructions(0, "invoke-static/range {p0 .. p0}, $BRIDGE->rebindLegacy(Ljava/lang/Object;)V")
         // Address selection must not rely on a frozen Google camera. Capture
         // genuine app-selected coordinates; stock movement remains as fallback.
         val move = LegacyCameraMove.method
@@ -152,7 +159,17 @@ val openStreetMap = patch(
         val data = NativeMapData.method
         check(data.accessFlags == 1 && data.implementation?.registerCount == 27)
         data.addInstructions(0,
-            "invoke-static/range {p0 .. p0}, $BRIDGE->observeView(Ljava/lang/Object;)V")
+            "invoke-static/range {p0 .. p1}, $BRIDGE->bindMapData(Ljava/lang/Object;Ljava/lang/Object;)V")
+        // MapSnippetData includes a separate draggable marker not present in MapData.
+        val snippet = MapSnippetBind.method
+        check(snippet.accessFlags == 1 && snippet.implementation?.registerCount == 52)
+        snippet.addInstructions(0,
+            "invoke-static/range {p0 .. p1}, $BRIDGE->bindMapSnippet(Ljava/lang/Object;Ljava/lang/Object;)V")
+        // CrystalMapFragment creates a view before a Google map may be ready.
+        val crystalCreate = CrystalCreate.method
+        check(crystalCreate.accessFlags == 0x11 && crystalCreate.implementation?.registerCount == 7)
+        crystalCreate.addInstructions(0,
+            "invoke-static/range {p0 .. p0}, $BRIDGE->observeCrystal(Ljava/lang/Object;)V")
         OsmAssets.install()
     }
 }

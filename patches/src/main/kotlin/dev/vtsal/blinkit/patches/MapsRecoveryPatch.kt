@@ -50,6 +50,8 @@ private const val SNIPPET_DATA = "Lcom/blinkit/commons/ui/ui/snippets/mapSnippet
 private const val MODERN = "Lcom/blinkit/commons/ui/ui/customviews/AddressMapView;"
 private const val MARKER = "Lcom/blinkit/commons/ui/base/data/MarkerData;"
 private const val ADDRESS_CW = "Lcom/blinkit/quickdelivery/ui/screens/address/map/views/AddressMapCwFragment;"
+private object AddressPageAction : Fingerprint(definingClass = ADDRESS_CW, name = "J4",
+    parameters = listOf("Ljava/lang/Object;"), returnType = "Z")
 private object AddressPageBind : Fingerprint(definingClass = ADDRESS_CW, name = "A4",
     parameters = listOf("Landroid/os/Bundle;"), returnType = "V")
 private object AddressPageChildren : Fingerprint(definingClass = ADDRESS_CW, name = "t4",
@@ -250,6 +252,18 @@ val openStreetMap = patch(
         val children = AddressPageChildren.method
         check(children.accessFlags == 0x11 && children.implementation?.registerCount == 9)
         children.addInstructions(0, "invoke-static/range {p0 .. p0}, $BRIDGE->bindAddressPage(Ljava/lang/Object;)V")
+        // J4 receives SetMapConfigAction before storing its runnable in
+        // BMapView.a1 and testing the Google-loaded flag BMapView.g.
+        // Observe the original action; do not change the flag or run its queue.
+        val action = AddressPageAction.method
+        check(action.accessFlags == 0x11 && action.implementation?.registerCount == 10)
+        val originalActionCode = checkNotNull(action.implementation).instructions.toList()
+        check(originalActionCode.any { instruction ->
+            val field = (instruction as? ReferenceInstruction)?.reference as? FieldReference
+            instruction.opcode == Opcode.IGET_BOOLEAN && field?.definingClass == BMAP &&
+                field.name == "g" && field.type == "Z"
+        })
+        action.addInstructions(0, "invoke-static/range {p0 .. p1}, $BRIDGE->captureAddressAction(Ljava/lang/Object;Ljava/lang/Object;)V")
         OsmAssets.install()
     }
 }

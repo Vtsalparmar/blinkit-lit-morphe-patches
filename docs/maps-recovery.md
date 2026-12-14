@@ -7,7 +7,7 @@ The stock app works on a tester's device; patched address map is blank even with
 ## Candidate
 
 - Maps diagnostic control: select only this patch to isolate repackaging/signing without feature hooks.
-- Restore maps with your own API key: optional, changes only the exact application-level Maps metadata value. Supply an authorized key from your own Google Cloud project.
+- Restore maps with your own API key: selected by default, changes only the exact application-level Maps metadata value. Supply an authorized key from your own Google Cloud project. Blank or unset leaves the original key untouched and patching can proceed. Both new patches are selected by default; deselect the other 15 patches for diagnostic-only testing.
 - Earlier history-sync isolation: background sync only while HomeActivity is resumed.
 
 ## Key configuration

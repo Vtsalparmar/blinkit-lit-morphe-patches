@@ -264,6 +264,7 @@ val openStreetMap = patch(
                 field.name == "g" && field.type == "Z"
         })
         action.addInstructions(0, "invoke-static/range {p0 .. p1}, $BRIDGE->captureAddressAction(Ljava/lang/Object;Ljava/lang/Object;)V")
+        installCallback("OsmReviewDiagnostics")
         OsmAssets.install()
     }
 }

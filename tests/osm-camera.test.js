@@ -4,7 +4,7 @@ let instance;
 class MockMap {
     constructor(options){
         this.options=options; this.center=options.center; this.zoom=options.zoom;
-        this.callbacks={};this.moving=false;
+        this.callbacks={};this.moving=false;this.tilesLoaded=true;
         const handler=()=>({enable(){},disable(){},disableRotation(){}});
         this.dragPan=handler();this.touchZoomRotate=handler();this.doubleClickZoom=handler();
         instance=this;
@@ -17,7 +17,7 @@ class MockMap {
     unproject(){return {lng:this.center[0],lat:this.center[1]};}
     isMoving(){return this.moving;}
     isStyleLoaded(){return true;}
-    areTilesLoaded(){return true;}
+    areTilesLoaded(){return this.tilesLoaded;}
 }
 const win={innerWidth:400,innerHeight:800};
 vm.runInNewContext(fs.readFileSync('patches/src/main/resources/blinkit/osm/map.js','utf8'),{window:win,document:{getElementById:()=>({style:{}})},maplibregl:{Map:MockMap}});
@@ -39,4 +39,19 @@ assert.ok(moved.revision>first.revision);
 api.camera({center:[73,23],zoom:16,bearing:0,x:.5,y:.4,interactive:true,serial:2});
 let searched=api.selection(layout);
 assert.equal(searched.serial,2);assert.equal(searched.lat,23);assert.equal(searched.lon,73);
-console.log('Independent camera bridge contract passed (mock renderer)');
+// Tiles reloading must not black out a previously rendered map, but
+// the selection remains unsettled until the new tiles are loaded.
+instance.tilesLoaded=false;
+assert.equal(api.ready(),true);
+assert.equal(api.selection(layout).ready,true);
+assert.equal(api.selection(layout).settled,false);
+instance.tilesLoaded=true;
+const beforeLayout=api.selection(layout);
+const afterLayout=api.selection({x:.5,y:.43,locked:false});
+assert.equal(afterLayout.revision,beforeLayout.revision);
+assert.equal(afterLayout.settled,true);
+instance.callbacks.webglcontextlost();
+assert.equal(api.ready(),false);
+assert.equal(api.failed(),true);
+assert.equal(api.selection(layout).fatal,true);
+console.log('Independent camera and visibility/recovery contracts passed (mock renderer)');

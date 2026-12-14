@@ -16,6 +16,7 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction35c
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21t
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
 
 private const val BMAP = "Lcom/blinkit/commons/ui/base/gms/BMapView;"
@@ -235,6 +236,44 @@ val openStreetMap = patch(
                 ImmutableMethodReference(BRIDGE, "modernCameraForMap", listOf("Ljava/lang/Object;"), "Ljava/lang/Object;")))
             m.addInstructions(hit.index+2, "check-cast v0, $CAMERA")
         }
+        // Original idle reads the native camera only after the GoogleMap
+        // null check. Supply the actual settled OSM camera before that check,
+        // keeping the stock listener, drag-end actions and model validation.
+        // In build 280180440 the binding read at code unit 5 follows h==1;
+        // the camera result joins at the IF_EQZ at unit 22.
+        val idleImpl = checkNotNull(modernIdle.implementation)
+        val idleCode = idleImpl.instructions.toList()
+        val bindingRead = idleCode.withIndex().first { (_, i) ->
+            val ref = (i as? ReferenceInstruction)?.reference as? FieldReference
+            i.opcode == Opcode.IGET_OBJECT && ref?.definingClass == MODERN &&
+                ref.name == "a" && ref.type == "Lcom/blinkit/commons/ui/databinding/a;"
+        }.index
+        val cameraRead = idleCode.withIndex().single { (_, i) ->
+            val ref = (i as? ReferenceInstruction)?.reference as? MethodReference
+            i.opcode == Opcode.INVOKE_STATIC && ref?.definingClass == BRIDGE &&
+                ref.name == "modernCameraForMap"
+        }.index
+        val join = cameraRead + 3
+        check(idleCode[join].opcode == Opcode.IF_EQZ &&
+            (idleCode[join] as OneRegisterInstruction).registerA == 0)
+        val joinLabel = idleImpl.newLabelForIndex(join)
+        // v1 is null on the stock path, and must be initialized on ours too.
+        modernIdle.addInstructions(bindingRead, """
+            invoke-static/range {p0 .. p0}, $BRIDGE->modernSelectedCamera(Ljava/lang/Object;)Ljava/lang/Object;
+            move-result-object v0
+            check-cast v0, $CAMERA
+            const/4 v1, 0x0
+        """.trimIndent())
+        idleImpl.addInstruction(bindingRead + 4, BuilderInstruction21t(Opcode.IF_NEZ, 0, joinLabel))
+        val zoomRead = idleImpl.instructions.withIndex().single { (_, i) ->
+            val ref = (i as? ReferenceInstruction)?.reference as? MethodReference
+            i.opcode == Opcode.INVOKE_VIRTUAL && ref?.definingClass == MODERN &&
+                ref.name == "getCurrentZoomLevel" && ref.returnType == "Ljava/lang/Float;"
+        }
+        val zoomInvoke = zoomRead.value as FiveRegisterInstruction
+        check(zoomInvoke.registerCount == 1 && zoomInvoke.registerC == 8)
+        idleImpl.replaceInstruction(zoomRead.index, BuilderInstruction35c(Opcode.INVOKE_STATIC, 1, 8, 0, 0, 0, 0,
+            ImmutableMethodReference(BRIDGE, "modernSelectedZoom", listOf("Ljava/lang/Object;"), "Ljava/lang/Float;")))
         modernIdle.addInstructions(0, """
             invoke-static/range {p0 .. p0}, $BRIDGE->suppressModernIdle(Ljava/lang/Object;)Z
             move-result v0

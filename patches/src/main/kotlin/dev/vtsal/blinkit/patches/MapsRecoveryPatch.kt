@@ -26,6 +26,18 @@ private object LegacyMapCreate : Fingerprint(
     definingClass = LEGACY, name = "Z2",
     parameters = listOf("Landroid/os/Bundle;"), returnType = "V")
 
+private const val LATLNG = "Lcom/google/android/gms/maps/model/LatLng;"
+private const val CAMERA = "Lcom/google/android/gms/maps/model/CameraPosition;"
+private object LegacyCameraMove : Fingerprint(definingClass = LEGACY, name = "i4",
+    parameters = listOf(LATLNG, "F"), returnType = "V")
+private object LegacyCameraRead : Fingerprint(definingClass = LEGACY, name = "b4",
+    parameters = listOf("I"), returnType = CAMERA)
+private object LegacyCameraIdle : Fingerprint(
+    definingClass = "Lcom/blinkit/consumerapp/ui/screens/address/map/h;", name = "c",
+    parameters = emptyList(), returnType = "V")
+private object LegacyConfirm : Fingerprint(definingClass = LEGACY, name = "Z3",
+    parameters = emptyList(), returnType = "V")
+
 private object NativeMapReady : Fingerprint(definingClass = BMAP, name = "T0",
     parameters = listOf(BMAP, GOOGLE), returnType = "V")
 private object CrystalReady : Fingerprint(definingClass = CRYSTAL, name = "a",
@@ -85,6 +97,42 @@ val openStreetMap = patch(
             .single { it.value.opcode == Opcode.RETURN_VOID }.index
         create.addInstructions(end,
             "invoke-static/range {p0 .. p0}, $BRIDGE->observeLegacy(Ljava/lang/Object;)V")
+        // Address selection must not rely on a frozen Google camera. Capture
+        // genuine app-selected coordinates; stock movement remains as fallback.
+        val move = LegacyCameraMove.method
+        check(move.accessFlags == 0x11 && move.implementation?.registerCount == 8)
+        move.addInstructions(0, "invoke-static/range {p0 .. p2}, $BRIDGE->legacyMove(Ljava/lang/Object;Ljava/lang/Object;F)V")
+        val read = LegacyCameraRead.method
+        check(read.accessFlags == 0x11 && read.implementation?.registerCount == 8)
+        read.addInstructions(0, """
+            invoke-static {p0}, $BRIDGE->legacyCamera(Ljava/lang/Object;)Ljava/lang/Object;
+            move-result-object v0
+            if-eqz v0, :stock_camera
+            check-cast v0, $CAMERA
+            return-object v0
+            :stock_camera
+            nop
+        """.trimIndent())
+        val idle = LegacyCameraIdle.method
+        check(idle.accessFlags == 1 && idle.implementation?.registerCount == 16)
+        idle.addInstructions(0, """
+            invoke-static/range {p0 .. p0}, $BRIDGE->suppressLegacyIdle(Ljava/lang/Object;)Z
+            move-result v0
+            if-eqz v0, :stock_idle
+            return-void
+            :stock_idle
+            nop
+        """.trimIndent())
+        val confirm = LegacyConfirm.method
+        check(confirm.accessFlags == 0x11 && confirm.implementation?.registerCount == 9)
+        confirm.addInstructions(0, """
+            invoke-static {p0}, $BRIDGE->allowLegacyConfirm(Ljava/lang/Object;)Z
+            move-result v0
+            if-nez v0, :stock_confirm
+            return-void
+            :stock_confirm
+            nop
+        """.trimIndent())
         OsmAssets.install()
     }
 }

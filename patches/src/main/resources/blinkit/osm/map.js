@@ -79,6 +79,6 @@
     window.vtsMap = {
         camera:camera,
         features:function(f){data=f;applyFeatures();},
-        ready:ready, selection:selection, failed:function(){return fatal;}
+        ready:ready, settled:settled, selection:selection, failed:function(){return fatal;}
     };
 })();

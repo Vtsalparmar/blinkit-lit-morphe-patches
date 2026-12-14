@@ -22,6 +22,8 @@ private const val LEGACY = "Lcom/blinkit/consumerapp/ui/screens/address/map/MapF
 private object LegacyMapReady : Fingerprint(
     definingClass = "Lcom/blinkit/commons/ui/base/gms/e;", name = "a",
     parameters = listOf(GOOGLE), returnType = "V")
+private object LegacyMapBind : Fingerprint(definingClass = LEGACY, name = "S3",
+    parameters = listOf("Landroid/os/Bundle;"), returnType = "V")
 private object LegacyMapCreate : Fingerprint(
     definingClass = LEGACY, name = "Z2",
     parameters = listOf("Landroid/os/Bundle;"), returnType = "V")
@@ -101,6 +103,10 @@ val openStreetMap = patch(
             .single { it.value.opcode == Opcode.RETURN_VOID }.index
         create.addInstructions(end,
             "invoke-static/range {p0 .. p0}, $BRIDGE->observeLegacy(Ljava/lang/Object;)V")
+        // S3 installs b2 into the actual screen hierarchy; Z2 creates it earlier.
+        val bind = LegacyMapBind.method
+        check(bind.accessFlags == 0x11 && bind.implementation?.registerCount == 29)
+        bind.addInstructions(0, "invoke-static/range {p0 .. p0}, $BRIDGE->observeLegacy(Ljava/lang/Object;)V")
         // Address selection must not rely on a frozen Google camera. Capture
         // genuine app-selected coordinates; stock movement remains as fallback.
         val move = LegacyCameraMove.method

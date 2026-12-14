@@ -59,7 +59,7 @@
         for(const k of keys){const v=p?.[k];if((typeof v==='string'||typeof v==='number')&&String(v).trim())return String(v).trim();}
         return '';
     }
-    function poiText(p){return actualName(p)||categories[p?.subclass]||categories[p?.class]||'';}
+    function poiText(p){return actualName(p)||(Object.hasOwn(categories,p?.subclass)?categories[p.subclass]:'')||(Object.hasOwn(categories,p?.class)?categories[p.class]:'');}
     function reviewLabels(){
         if(!preview||!map.getSource('openmaptiles'))return;
         const style=map.getStyle();
@@ -83,7 +83,7 @@
             try{
                 if(!map.getLayer(item.id))map.addLayer({id:item.id,type:'symbol',source:'openmaptiles','source-layer':item.layer,minzoom:item.min,
                     filter:['!=',item.text,''],
-                    layout:{'symbol-placement':item.placement,'text-field':item.text,'text-font':font,'text-size':item.size,'text-padding':1,'text-max-width':10,'text-optional':true},
+                    layout:{'symbol-placement':item.placement,'text-field':item.text,'text-font':font,'text-size':item.size,'text-padding':1,'text-max-width':10},
                     paint:{'text-color':item.color,'text-halo-color':'#ffffff','text-halo-width':1.3}});
             }catch(e){styleErrors++;}
         }

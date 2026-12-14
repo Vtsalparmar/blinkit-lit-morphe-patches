@@ -98,6 +98,7 @@ public final class OsmMapBridge {
             double lat=pair.getDouble(1),lon=pair.getDouble(0);
             double z=Float.isFinite(zoom) && zoom >= 3 && zoom <= 24 ? zoom : 18;
             if(s.target && Math.abs(s.lat-lat)<1e-7 && Math.abs(OsmGeometry.wrapLongitude(s.lon-lon))<1e-7 && Math.abs(s.zoom-z)<.01 && s.pending) return;
+            if(s.chosen && !s.pending && Math.abs(s.chosenLat-lat)<1e-7 && Math.abs(OsmGeometry.wrapLongitude(s.chosenLon-lon))<1e-7 && Math.abs(s.chosenZoom-z)<.01)return;
             s.lat=lat;s.lon=lon;s.zoom=z;
             s.target = true; s.pending = true; s.announced = false; s.serial++;
         } catch (Exception ignored) { Log.w(TAG, "Invalid native camera target"); }
@@ -595,9 +596,10 @@ public final class OsmMapBridge {
                         sentSerial = request;
                         boolean ready = result.optBoolean("ready");
                         boolean moving = result.optBoolean("moving") || s.touching;
+                        boolean settled = result.optBoolean("settled",ready);
                         int revision = result.optInt("revision",-1);
                         if (ready) {
-                            lastHealthy=android.os.SystemClock.uptimeMillis();
+                            if(settled || moving)lastHealthy=android.os.SystemClock.uptimeMillis();
                             if(!visible) Log.i(TAG,"Independent address map visible");
                             visible=true;web.setAlpha(1f);
                         } else if(visible) {
@@ -607,7 +609,7 @@ public final class OsmMapBridge {
                             s.pending=true;
                             announceLegacyMove();
                         }
-                        if (!ready || moving || !result.optBoolean("settled",ready)) { phase="OSM-04"; return; }
+                        if (!ready || moving || !settled) { phase="OSM-04"; return; }
                         double lat=result.optDouble("lat",Double.NaN), lon=result.optDouble("lon",Double.NaN);
                         double zoom=result.optDouble("zoom",Double.NaN)+1;
                         if (!actual(lat,lon) || !Double.isFinite(zoom) || zoom<3 || zoom>24) return;
@@ -654,7 +656,7 @@ public final class OsmMapBridge {
 
                         }
                         if (!featureJson.isEmpty()) command += "window.vtsMap.features(" + featureJson + ");";
-                        command += "return window.vtsMap.failed()?3:(window.vtsMap.ready()?2:1);})()";
+                        command += "return window.vtsMap.failed()?3:(window.vtsMap.ready()?(window.vtsMap.settled()?2:4):1);})()";
                         final String sentFeatures = featureJson;
                         pending = true;
                         pendingSince=android.os.SystemClock.uptimeMillis();
@@ -664,7 +666,7 @@ public final class OsmMapBridge {
                             pending = false;
                             if (!closed) {
                                 if("3".equals(result)){reload();return;}
-                                boolean ready = "2".equals(result);
+                                boolean ready = "2".equals(result) || "4".equals(result);
                                 if (ready || "1".equals(result)) {
                                     lastCamera = cameraJson;
                                     if (!sentFeatures.isEmpty()) lastFeatures = sentFeatures;
@@ -675,7 +677,7 @@ public final class OsmMapBridge {
                                     phase = "OSM-03";
                                 }
                                 if(ready){
-                                    lastHealthy=android.os.SystemClock.uptimeMillis();
+                                    if("2".equals(result))lastHealthy=android.os.SystemClock.uptimeMillis();
                                     if(!visible) Log.i(TAG,"Independent map visible");
                                     visible=true;web.setAlpha(1f);
                                 }

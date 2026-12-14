@@ -164,7 +164,13 @@ public final class OsmMapBridge {
                     s.pageReadOnly=Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction"));
                     double lat=number(field(model,"latitude")),lon=number(field(model,"longitude"));
                     float zoom=(float)number(field(model,"zoomLevel"));
-                    if(!s.target && actual(lat,lon))setModernTarget(owner,lat,lon,zoom);
+                    if(old!=null && old!=model){
+                        // A new page model must not inherit another saved pin.
+                        s.target=false;s.chosen=false;s.pending=true;s.announced=false;s.serial++;
+                        Session active=s.session==null?null:s.session.get();
+                        if(active!=null&&!active.closed){active.visible=false;active.web.setAlpha(0f);active.restoreShimmer();}
+                    }
+                    if((!s.target||s.pageReadOnly) && actual(lat,lon))setModernTarget(owner,lat,lon,zoom);
                     Log.i(TAG,s.pageReadOnly?"Read-only address page bound":"Interactive address page bound");
                 }
                 schedule(owner,null,3,0);
@@ -205,7 +211,7 @@ public final class OsmMapBridge {
     public static boolean suppressModernIdle(Object owner) {
         LegacyState s=LEGACY.get(owner);
         Session active=s==null||s.session==null?null:s.session.get();
-        return active!=null&&!active.closed&&active.kind==3&&active.visible&&s.target&&!s.dispatching;
+        return active!=null&&!active.closed&&active.kind==3&&active.visible&&s.target&&!s.pageReadOnly&&!s.dispatching;
     }
     public static Object modernCameraForMap(Object map) {
         if(map==null)return null;
@@ -458,6 +464,7 @@ public final class OsmMapBridge {
         final LegacyState legacyState;
         int sentSerial = -1, seenRevision = -1;
         double pinX = Double.NaN, pinY = Double.NaN;
+        boolean nativePinVisible;
         boolean closed, loaded, pending, warned, visible;
         int reloads, evaluation;
         long pendingSince, lastHealthy=android.os.SystemClock.uptimeMillis();
@@ -762,7 +769,8 @@ public final class OsmMapBridge {
             if(kind==3){
                 try{
                     Object pin=call(owner,"getDraggableMarkerView");
-                    if(pin instanceof View){
+                    nativePinVisible=pin instanceof View && ((View)pin).isShown();
+                    if(nativePinVisible){
                         double[] a=anchor((View)pin,null,frame);
                         if(a!=null){pinX=a[0];pinY=a[1];return true;}
                     }
@@ -826,7 +834,7 @@ public final class OsmMapBridge {
                         .put("serial",request);
                     command += "window.vtsMap.camera(" + target + ");";
                     if(s.pageReadOnly){
-                        JSONObject fixed=new JSONObject().put("markers",new JSONArray().put(coordinate(s.lat,s.lon))).put("lines",new JSONArray());
+                        JSONObject fixed=new JSONObject().put("markers",nativePinVisible?new JSONArray():new JSONArray().put(coordinate(s.lat,s.lon))).put("lines",new JSONArray());
                         command += "window.vtsMap.features(" + fixed + ");";
                     }
                 }
@@ -945,7 +953,7 @@ public final class OsmMapBridge {
                     if (!warned) { warned = true; Log.w(TAG, "Stock camera unavailable; native map retained"); }
                 }
             } // Parent visibility already controls children; do not clear overlay alpha.
-            if(visible)updateShimmer(true);else restoreShimmer();
+            if(visible && frame.isShown())updateShimmer(true);else restoreShimmer();
             // Keep the basemap above any native renderer child added after attach.
             // Only reorder children INSIDE the map container, never app controls.
             if(visible && MAP_VIEW.equals(frame.getClass().getName()) && frame.isShown() && frame.getChildCount()>0){

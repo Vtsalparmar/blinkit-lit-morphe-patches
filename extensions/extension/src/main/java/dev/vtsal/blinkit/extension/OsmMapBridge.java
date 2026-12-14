@@ -886,7 +886,7 @@ public final class OsmMapBridge {
                     JSONObject target = new JSONObject().put("center", coordinate(s.lat,s.lon))
                         .put("zoom", Math.max(2,s.zoom-1)).put("bearing",0)
                         .put("x",pinX).put("y",pinY).put("interactive",!lockedLegacy())
-                        .put("serial",request);
+                        .put("serial",request).put("preview",directPreview);
                     command += "window.vtsMap.camera(" + target + ");";
                     if(directPreview||readOnly(s)){
                         JSONObject fixed=new JSONObject().put("markers",nativePinVisible?new JSONArray():new JSONArray().put(coordinate(s.lat,s.lon))).put("lines",new JSONArray());

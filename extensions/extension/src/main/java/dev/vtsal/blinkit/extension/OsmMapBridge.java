@@ -344,7 +344,7 @@ public final class OsmMapBridge {
         if(d!=null&&title.equalsIgnoreCase(d.toString().trim()))return true;
         if(v instanceof ViewGroup){
             ViewGroup g=(ViewGroup)v;
-            for(int i=0;i<g.getChildCount();i++)if(screenHeading(g.getChildAt(i),depth+1))return true;
+            for(int i=0;i<g.getChildCount();i++)if(screenHeading(g.getChildAt(i),depth+1,title))return true;
         }
         return false;
     }

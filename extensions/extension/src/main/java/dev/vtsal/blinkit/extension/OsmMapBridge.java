@@ -68,8 +68,19 @@ public final class OsmMapBridge {
         Attachment next=new Attachment(owner,map,kind);
         ATTACHMENTS.put(frame,next); frame.addOnAttachStateChangeListener(next);
     }
+    private static Object modernOwner(Object owner) {
+        if(!(owner instanceof View))return null;
+        for(View v=(View)owner;v!=null;){
+            if(ADDRESS_VIEW.equals(v.getClass().getName()))return v;
+            ViewParent parent=v.getParent();v=parent instanceof View?(View)parent:null;
+        }
+        return null;
+    }
     public static void observeView(Object owner) {
-        if(owner!=null) schedule(owner,optionalField(owner,"e"),0,0);
+        if(owner==null)return;
+        Object modern=modernOwner(owner);
+        if(modern!=null)schedule(modern,optionalField(owner,"e"),3,0);
+        else schedule(owner,optionalField(owner,"e"),0,0);
     }
     // Capture the actual bind parameters, even when native Maps returns early.
     // Keep models scoped to the bound view; never reuse another address's marker.
@@ -100,9 +111,11 @@ public final class OsmMapBridge {
     // No world-map default, fabricated GPS coordinate or unverified pin is
     // allowed to replace the app's selected address.
     private static final Map<Object, LegacyState> LEGACY = new WeakHashMap<>();
+    private static final Map<Object, WeakReference<Object>> MODERN_NATIVE=new WeakHashMap<>();
     private static final class LegacyState {
         double lat, lon, zoom, chosenLat, chosenLon, chosenZoom;
         boolean target, chosen, dispatching, pending = true, touching, announced;
+        boolean modernListener, modernEnabled=true;
         int serial;
         WeakReference<Session> session;
         WeakReference<Object> boundView;
@@ -131,6 +144,50 @@ public final class OsmMapBridge {
             if(active==null||active.closed)observeLegacy(owner);
         } catch (Exception ignored) { Log.w(TAG, "Invalid native camera target"); }
     }
+    private static void setModernTarget(Object owner,double lat,double lon,float zoom) {
+        if(owner==null||!actual(lat,lon)||Looper.myLooper()!=Looper.getMainLooper())return;
+        LegacyState s=legacy(owner);
+        double z=Float.isFinite(zoom)&&zoom>=3&&zoom<=24?zoom:18;
+        if(s.target&&Math.abs(s.lat-lat)<1e-7&&Math.abs(OsmGeometry.wrapLongitude(s.lon-lon))<1e-7&&Math.abs(s.zoom-z)<.01)return;
+        s.lat=lat;s.lon=lon;s.zoom=z;s.target=true;s.pending=true;s.announced=false;s.serial++;
+        schedule(owner,null,3,0);
+    }
+    public static void modernMove(Object owner,Double lat,Double lon,float zoom) {
+        setModernTarget(owner,number(lat),number(lon),zoom);
+    }
+    public static void modernPin(Object owner,Object markerData) {
+        if(owner==null)return;
+        LegacyState s=legacy(owner);
+        if(!s.target){
+            JSONArray p=marker(markerData);
+            if(p!=null)setModernTarget(owner,p.optDouble(1),p.optDouble(0),18f);
+        }
+        schedule(owner,null,3,0);
+    }
+    public static void modernListener(Object owner,Object listener) {
+        if(owner==null)return;
+        LegacyState s=legacy(owner);s.modernListener=listener!=null;
+        schedule(owner,null,3,0);
+    }
+    public static void modernInteraction(Object owner,boolean enabled) {
+        if(owner!=null)legacy(owner).modernEnabled=enabled;
+    }
+    public static boolean suppressModernIdle(Object owner) {
+        LegacyState s=LEGACY.get(owner);
+        Session active=s==null||s.session==null?null:s.session.get();
+        return active!=null&&!active.closed&&active.kind==3&&active.visible&&s.target&&!s.dispatching;
+    }
+    public static Object modernCameraForMap(Object map) {
+        if(map==null)return null;
+        WeakReference<Object> ref=MODERN_NATIVE.get(map);
+        Object owner=ref==null?null:ref.get();
+        LegacyState s=owner==null?null:LEGACY.get(owner);
+        if(s!=null&&s.dispatching){
+            Object chosen=legacyCamera(owner);
+            if(chosen!=null)return chosen;
+        }
+        try{return call(map,"h");}catch(Exception|LinkageError ignored){return null;}
+    }
     public static Object legacyCamera(Object owner) {
         LegacyState s = LEGACY.get(owner);
         if (s == null || !s.chosen) return null;
@@ -148,7 +205,8 @@ public final class OsmMapBridge {
     public static boolean suppressLegacyIdle(Object callback) {
         Object owner = optionalField(callback, "a");
         LegacyState s = LEGACY.get(owner);
-        return s != null && !s.dispatching;
+        Session session=s==null||s.session==null?null:s.session.get();
+        return session!=null&&!session.closed&&s.target&&!s.dispatching;
     }
     public static boolean allowLegacyConfirm(Object owner) {
         LegacyState s = LEGACY.get(owner);
@@ -169,7 +227,9 @@ public final class OsmMapBridge {
     private OsmMapBridge() {}
 
     public static void attachView(Object owner, Object map) {
-        schedule(owner, map, 0, 0);
+        Object modern=modernOwner(owner);
+        if(modern!=null)schedule(modern,map,3,0);
+        else schedule(owner,map,0,0);
     }
 
     public static void attachFragment(Object owner, Object map) {
@@ -204,11 +264,18 @@ public final class OsmMapBridge {
         if (owner == null) return;
         MAIN.postDelayed(() -> {
             try {
+                // A queued BMapView bind may run after it joins AddressMapView.
+                if(kind==0){
+                    Object modern=modernOwner(owner);
+                    if(modern!=null){schedule(modern,map,3,0);return;}
+                }
                 Object current = kind == 2 ? optionalField(owner, "T1") :
-                    kind == 0 ? optionalField(owner,"e") : optionalField(owner,"b1");
+                    kind == 0 ? optionalField(owner,"e") : kind==1?optionalField(owner,"b1"):null;
+                if(kind==3)try{current=call(owner,"getGoogleMapForProjection");}catch(Exception ignored){}
                 if(current==null)current=map;
                 Object container = kind == 1 ? ((Fragment) owner).getView() :
-                    optionalField(owner, kind == 2 ? "b2" : "d");
+                    kind==3&&owner instanceof View?findMapView((View)owner):optionalField(owner, kind == 2 ? "b2" : "d");
+                if(kind==3&&current!=null)MODERN_NATIVE.put(current,new WeakReference<>(owner));
                 if(kind==0 && !(container instanceof FrameLayout) && owner instanceof View)container=findMapView((View)owner);
                 // Read-only maps may render directly from their models before
                 // Google's callback. Legacy address selection retains its guard.
@@ -329,7 +396,7 @@ public final class OsmMapBridge {
         final Session session;
         PassiveWebView(FrameLayout frame, Session session) { super(frame.getContext()); this.session = session; }
         @Override public boolean dispatchTouchEvent(MotionEvent event) {
-            if (session.kind != 2 || !session.visible || session.lockedLegacy()) return false;
+            if (session.legacyState==null || !session.visible || session.lockedLegacy()) return false;
             LegacyState s = session.legacyState;
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) { s.touching = true; s.pending = true; }
@@ -361,7 +428,7 @@ public final class OsmMapBridge {
             frame = f; owner = o; map = m; kind = type;
             getCamera = map==null?null:map.getClass().getMethod("h");
             getProjection = map==null?null:map.getClass().getMethod("i");
-            legacyState = type == 2 ? legacy(o) : null;
+            legacyState = type >= 2 ? legacy(o) : null;
             if (legacyState != null) {legacyState.session = new WeakReference<>(this);legacyState.boundView=new WeakReference<>(f);}
             web = new PassiveWebView(frame, this);
             status = new TextView(frame.getContext());
@@ -379,9 +446,9 @@ public final class OsmMapBridge {
             try {
                 web.setBackgroundColor(Color.TRANSPARENT);
                 web.setAlpha(0f);
-                web.setClickable(kind == 2);
+                web.setClickable(legacyState!=null);
                 web.setFocusable(false);
-                web.setImportantForAccessibility(kind == 2 ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                web.setImportantForAccessibility(legacyState!=null ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
                 WebSettings s = web.getSettings();
                 s.setJavaScriptEnabled(true);
                 s.setAllowFileAccess(false);
@@ -501,7 +568,7 @@ public final class OsmMapBridge {
         // Read-only maps can use real marker/route bounds without Google's camera.
         // Never use these bounds to choose an interactive delivery address.
         private JSONObject modelCamera(JSONObject features) throws Exception {
-            if(kind==2 || (kind==0 && addressScreen(frame)))return null;
+            if(legacyState!=null || (kind==0 && addressScreen(frame)))return null;
             if(kind==0){
                 ModelBinding binding=MODELS.get(owner);
                 JSONArray extra=binding==null?null:marker(binding.extra);
@@ -594,12 +661,18 @@ public final class OsmMapBridge {
             return new JSONObject().put("markers", markers).put("lines", lines);
         }
 
-        boolean lockedLegacy() { return Boolean.TRUE.equals(optionalField(owner, "R1")); }
+        boolean lockedLegacy() {
+            if(kind==3)return map==null||!legacyState.modernListener||!legacyState.modernEnabled;
+            return Boolean.TRUE.equals(optionalField(owner,"R1"));
+        }
         private void legacyCallback(boolean idle) {
             LegacyState s = legacyState;
             try {
-                Class<?> callback = Class.forName("com.blinkit.consumerapp.ui.screens.address.map.h", false, owner.getClass().getClassLoader());
-                Object listener = callback.getConstructor(owner.getClass()).newInstance(owner);
+                if(kind==3&&(map==null||!s.modernListener))return;
+                Class<?> callback = Class.forName(kind==3?"com.blinkit.commons.ui.ui.customviews.e":"com.blinkit.consumerapp.ui.screens.address.map.h", false, owner.getClass().getClassLoader());
+                java.lang.reflect.Constructor<?> constructor=callback.getDeclaredConstructor(owner.getClass());
+                constructor.setAccessible(true);
+                Object listener = constructor.newInstance(owner);
                 if (idle) {
                     s.dispatching = true;
                     try { callback.getMethod("c").invoke(listener); }
@@ -621,6 +694,16 @@ public final class OsmMapBridge {
         // Use the stock projection only to locate the fixed pin on screen, not
         // to choose its geographic position. Keep the existing UI's padding.
         private boolean legacyAnchor() {
+            if(kind==3){
+                try{
+                    Object pin=call(owner,"getDraggableMarkerView");
+                    if(pin instanceof View){
+                        double[] a=anchor((View)pin,null,frame);
+                        if(a!=null){pinX=a[0];pinY=a[1];return true;}
+                    }
+                }catch(Exception ignored){}
+                return false;
+            }
             // map_fragment.xml constrains the fixed pin to the guide view.
             // Use the actual screen anchor rather than frozen Google projection.
             try {
@@ -643,7 +726,7 @@ public final class OsmMapBridge {
         }
         private void seedLegacy() {
             LegacyState s = legacyState;
-            if (s.target) return;
+            if (s.target || kind==3) return;
             // A genuine existing address is a valid seed if the app's i4
             // camera request arrived before this renderer attached.
             try {
@@ -725,10 +808,10 @@ public final class OsmMapBridge {
             if(web.getParent()!=frame){restart();return;}
             long nowTick=android.os.SystemClock.uptimeMillis();
             if(pending && nowTick-pendingSince>5000){pending=false;evaluation++;sentSerial=-1;lastCamera="";}
-            if(frame.isShown() && !pending && nowTick-lastHealthy>25000 && (kind!=2 || !legacyState.touching)) reload();
+            if(frame.isShown() && !pending && nowTick-lastHealthy>25000 && (legacyState==null || !legacyState.touching)) reload();
             if (loaded && !pending && frame.isShown() && frame.getWidth() > 0 && frame.getHeight() > 0
                     && frame.getWindowVisibility() == View.VISIBLE) {
-                if (kind == 2) runLegacy();
+                if (legacyState!=null) runLegacy();
                 else try {
                     long now=android.os.SystemClock.uptimeMillis();
                     if(cachedFeatures==null||now-featureTime>=500){

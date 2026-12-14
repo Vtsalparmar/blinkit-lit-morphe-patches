@@ -1,6 +1,12 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
-let instance;
+let instance,marker;
+class MockMarker {
+    constructor(options){this.options=options;marker=this;}
+    setLngLat(p){this.point=p.slice();return this;}
+    addTo(m){this.map=m;return this;}
+    remove(){this.map=null;}
+}
 class MockMap {
     constructor(options){
         this.options=options; this.center=options.center; this.zoom=options.zoom;
@@ -12,8 +18,11 @@ class MockMap {
     on(name,fn){this.callbacks[name]=fn;}
     getSource(id){return this.sources?.[id];}
     addSource(id,opts){this.sources??={};this.sources[id]={data:opts.data,setData(d){this.data=d;}};}
-    addLayer(){}
-    resize(){}
+    addLayer(l){this.layers??={};this.layers[l.id]=l;}
+    getLayer(id){return this.layers?.[id];}
+    getStyle(){return {layers:[{type:"symbol",id:"example",layout:{"text-field":["get","name"],"text-font":["Noto Sans Regular"],"icon-image":"example"}}]};}
+    setLayoutProperty(){}
+    resize(){this.resizeCount=(this.resizeCount||0)+1;}
     jumpTo(c){if(c.center)this.center=c.center;if(c.zoom!==undefined)this.zoom=c.zoom;this.callbacks.moveend?.();}
     getCenter(){return this.center;}
     getZoom(){return this.zoom;}
@@ -63,20 +72,36 @@ console.log('Independent camera and visibility/recovery contracts passed (mock r
 // A fresh passive renderer receives the actual marker before style load.
 const reviewWindow={innerWidth:400,innerHeight:800};
 const attr={style:{}};
-vm.runInNewContext(fs.readFileSync('patches/src/main/resources/blinkit/osm/map.js','utf8'),{window:reviewWindow,document:{getElementById:()=>attr},maplibregl:{Map:MockMap}});
+vm.runInNewContext(fs.readFileSync('patches/src/main/resources/blinkit/osm/map.js','utf8'),{window:reviewWindow,document:{getElementById:()=>attr},maplibregl:{Map:MockMap,Marker:MockMarker}});
 const review=reviewWindow.vtsMap;
-review.camera({center:[73,23],zoom:17,bearing:0,x:.5,y:.5,preview:true,interactive:false});
+review.camera({center:[73,23],zoom:17,bearing:0,x:.5,y:.5,preview:true,interactive:true});
 review.features({markers:[[73,23]],lines:[]});
-assert.equal(instance.options.interactive,false);
+assert.equal(instance.options.interactive,true);
+assert.equal(marker.options.draggable,false);
 assert.equal(review.selection({x:.5,y:.5,locked:true}),null);
 assert.equal(attr.style.top,'4px');
 assert.equal(review.ready(),false);
+instance.addSource('openmaptiles',{data:null});
 instance.callbacks.load();
 instance.callbacks.idle();
 assert.equal(review.settled(),true);
-assert.equal(instance.getSource('vts-data').data.features[0].geometry.coordinates.join(','),'73,23');
-review.camera({center:[74,24],zoom:17,bearing:0,x:.5,y:.5,preview:true,interactive:false});
+assert.equal(marker.point.join(','),'73,23');
+assert.ok(instance.getLayer('vts-review-roads'));
+assert.ok(instance.getLayer('vts-review-places'));
+assert.ok(instance.getLayer('vts-review-pois'));
+instance.center=[73.01,23.01];instance.zoom=18;
+instance.callbacks.movestart();
+assert.equal(review.browsing(),true);
+review.resizePreview();
+reviewWindow.innerWidth=420;review.resizePreview();
+assert.equal(instance.getCenter().join(','),'73.01,23.01');
+assert.equal(marker.point.join(','),'73,23');
+assert.equal(review.selection({x:.5,y:.5,locked:false}),null);
+review.resetPreview();
+assert.equal(instance.getCenter().join(','),'73,23');
+assert.equal(instance.getZoom(),17);
+review.camera({center:[74,24],zoom:17,bearing:0,x:.5,y:.5,preview:true,interactive:true});
 review.features({markers:[[74,24]],lines:[]});
 assert.equal(instance.getCenter().join(','),'74,24');
-assert.equal(instance.getSource('vts-data').data.features[0].geometry.coordinates.join(','),'74,24');
-console.log('Fixed review marker and address-switch contract passed (mock renderer)');
+assert.equal(marker.point.join(','),'74,24');
+console.log('Review browsing, fixed pin, labels, recenter and address-switch contracts passed (mock renderer)');

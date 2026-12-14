@@ -23,6 +23,8 @@ class MockMap {
     getStyle(){return {layers:[{type:"symbol",id:"example",layout:{"text-field":["get","name"],"text-font":["Noto Sans Regular"],"icon-image":"example"}}]};}
     setLayoutProperty(){}
     queryRenderedFeatures(){return [{},{},{}];}
+    querySourceFeatures(id,opts){return this.tileFeatures?.[opts.sourceLayer]||[];}
+    project(coords){return {x:coords[0],y:coords[1]};}
     resize(){this.resizeCount=(this.resizeCount||0)+1;}
     jumpTo(c){if(c.center)this.center=c.center;if(c.zoom!==undefined)this.zoom=c.zoom;this.callbacks.moveend?.();}
     getCenter(){return this.center;}
@@ -73,7 +75,8 @@ console.log('Independent camera and visibility/recovery contracts passed (mock r
 // A fresh passive renderer receives the actual marker before style load.
 const reviewWindow={innerWidth:400,innerHeight:800};
 const attr={style:{}};
-vm.runInNewContext(fs.readFileSync('patches/src/main/resources/blinkit/osm/map.js','utf8'),{window:reviewWindow,document:{getElementById:()=>attr},maplibregl:{Map:MockMap,Marker:MockMarker}});
+const overlay={children:[],replaceChildren(){this.children=[];},appendChild(e){this.children.push(e);}};
+vm.runInNewContext(fs.readFileSync('patches/src/main/resources/blinkit/osm/map.js','utf8'),{window:reviewWindow,document:{getElementById:id=>id==='review-label-fallback'?overlay:attr,createElement:()=>({style:{}})},maplibregl:{Map:MockMap,Marker:MockMarker}});
 const review=reviewWindow.vtsMap;
 review.camera({center:[73,23],zoom:17,bearing:0,x:.5,y:.5,preview:true,interactive:true});
 review.features({markers:[[73,23]],lines:[]});
@@ -83,10 +86,25 @@ assert.equal(review.selection({x:.5,y:.5,locked:true}),null);
 assert.equal(attr.style.top,'4px');
 assert.equal(review.ready(),false);
 instance.addSource('openmaptiles',{data:null});
+instance.tileFeatures={
+ transportation_name:[{properties:{'name:en':'',name:'Local street'}},{properties:{ref:'SH1'}}],
+ place:[{properties:{'name:en':'',name:'Local area'},geometry:{type:'Point',coordinates:[170,180]}}],
+ poi:[{properties:{'name_en':'',name:'Local shop'},geometry:{type:'Point',coordinates:[180,300]}},{properties:{class:'hospital'},geometry:{type:'Point',coordinates:[180,400]}},{properties:{class:'unknown'},geometry:{type:'Point',coordinates:[180,500]}}],
+ housenumber:[{properties:{housenumber:12}}]
+};
 instance.callbacks.load();
 instance.callbacks.idle();
 assert.equal(review.settled(),true);
 assert.equal(review.reviewStats().labels,3);
+assert.equal(review.reviewStats().source.roads,2);
+assert.equal(review.reviewStats().source.places,1);
+assert.equal(review.reviewStats().source.pois,2);
+assert.equal(review.reviewStats().source.house,1);
+assert.equal(review.reviewStats().fallback,3);
+assert.equal(overlay.children.map(e=>e.textContent).join('|'),'Local area|Local shop|Hospital');
+assert.equal(review.reviewStats().styleErrors,0);
+assert.ok(instance.getLayer('vts-review-houses'));
+assert.ok(instance.getLayer('vts-review-water'));
 instance.callbacks.error();
 assert.equal(review.reviewStats().errors,1);
 assert.equal(marker.point.join(','),'73,23');
@@ -95,6 +113,7 @@ assert.ok(instance.getLayer('vts-review-places'));
 assert.ok(instance.getLayer('vts-review-pois'));
 instance.center=[73.01,23.01];instance.zoom=18;
 instance.callbacks.movestart();
+assert.equal(overlay.children.length,0);
 assert.equal(review.browsing(),true);
 review.resizePreview();
 reviewWindow.innerWidth=420;review.resizePreview();

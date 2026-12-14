@@ -59,6 +59,7 @@ public final class OsmMapBridge {
                 .append(" target=").append(s.legacyState!=null&&s.legacyState.target?1:0)
                 .append(" lock=").append(s.legacyState!=null&&s.lockedLegacy()?1:0)
                 .append(" mode=").append(s.directPreview?"browse":"nested");
+            if(s.directPreview)out.append(" labels=").append(s.reviewLabels).append(" mapErr=").append(s.reviewErrors);
         }
         return out.toString();
     }
@@ -669,6 +670,7 @@ public final class OsmMapBridge {
         int sentSerial = -1, seenRevision = -1;
         double pinX = Double.NaN, pinY = Double.NaN;
         boolean nativePinVisible;
+        int reviewLabels=-1,reviewErrors;
         boolean closed, loaded, pending, warned, visible;
         int reloads, evaluation;
         long pendingSince, lastHealthy=android.os.SystemClock.uptimeMillis(), lastModeCheck;
@@ -1054,13 +1056,19 @@ public final class OsmMapBridge {
                 if(changed){visible=false;web.setAlpha(0f);}
                 String command="(function(){if(!window.vtsMap)return 0;";
                 if(changed)command+="window.vtsMap.camera("+cameraJson+");window.vtsMap.features("+featureJson+");";
-                command+="window.vtsMap.resizePreview();return window.vtsMap.failed()?3:(window.vtsMap.ready()?(window.vtsMap.settled()?2:(window.vtsMap.browsing()?5:4)):1);})()";
+                command+="window.vtsMap.resizePreview();return {status:window.vtsMap.failed()?3:(window.vtsMap.ready()?(window.vtsMap.settled()?2:(window.vtsMap.browsing()?5:4)):1),stats:window.vtsMap.reviewStats()};})()";
                 final int request=s.serial,token=++evaluation;
                 pending=true;pendingSince=android.os.SystemClock.uptimeMillis();
                 web.evaluateJavascript(command,raw->{
                     if(closed||token!=evaluation)return;
                     pending=false;
                     if(request!=s.serial)return;
+                    try{
+                        JSONObject result=new JSONObject(raw);
+                        JSONObject stats=result.optJSONObject("stats");
+                        if(stats!=null){reviewLabels=stats.optInt("labels",-1);reviewErrors=stats.optInt("errors",0);}
+                        raw=String.valueOf(result.optInt("status",0));
+                    }catch(Exception ignored){phase="OSM-03";return;}
                     if("3".equals(raw)){reload();return;}
                     if("1".equals(raw)||"2".equals(raw)||"4".equals(raw)||"5".equals(raw)){
                         lastCamera=cameraJson;lastFeatures=featureJson;phase="OSM-04";

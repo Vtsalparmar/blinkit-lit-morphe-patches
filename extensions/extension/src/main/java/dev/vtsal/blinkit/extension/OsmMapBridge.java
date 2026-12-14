@@ -119,6 +119,7 @@ public final class OsmMapBridge {
         boolean modernListener, modernEnabled=true, pageReadOnly;
         boolean interactionKnown;
         WeakReference<Object> pageModel;
+        double markerLat=Double.NaN,markerLon=Double.NaN;
         int serial;
         WeakReference<Session> session;
         WeakReference<Object> boundView;
@@ -163,20 +164,38 @@ public final class OsmMapBridge {
                 if(old!=model){
                     s.pageModel=new WeakReference<>(model);
                     s.pageReadOnly=Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction"));
-                    double lat=number(field(model,"latitude")),lon=number(field(model,"longitude"));
+                    // Native model b(ApiParams) can substitute current GPS for
+                    // missing query values. A review must never show that fallback.
+                    Object api=call(model,"n");
+                    double[] explicit=explicitAddress(api);
                     float zoom=(float)number(field(model,"zoomLevel"));
                     if(old!=null && old!=model){
                         // A new page model must not inherit another saved pin.
                         s.target=false;s.chosen=false;s.pending=true;s.announced=false;s.serial++;
+                        s.markerLat=Double.NaN;s.markerLon=Double.NaN;
                         Session active=s.session==null?null:s.session.get();
                         if(active!=null&&!active.closed){active.visible=false;active.web.setAlpha(0f);active.restoreShimmer();}
                     }
-                    if((!s.target||readOnly(s)) && actual(lat,lon))setModernTarget(owner,lat,lon,zoom);
+                    if(readOnly(s)&&actual(s.markerLat,s.markerLon))setModernTarget(owner,s.markerLat,s.markerLon,zoom);
+                    else if(explicit!=null&&(!s.target||readOnly(s)))setModernTarget(owner,explicit[0],explicit[1],zoom);
                     Log.i(TAG,s.pageReadOnly?"Read-only address page bound":"Interactive address page bound");
                 }
                 schedule(owner,null,3,0);
             }catch(Exception|LinkageError ignored){Log.w(TAG,"Address page model unavailable");}
         });
+    }
+    private static double[] explicitAddress(Object api) {
+        if(api==null)return null;
+        for(String method:new String[]{"d","s"}){
+            try{
+                Object params=call(api,method);
+                if(params instanceof Map<?,?>){
+                    double[] pair=OsmGeometry.explicitCoordinate((Map<?,?>)params);
+                    if(pair!=null)return pair;
+                }
+            }catch(Exception ignored){}
+        }
+        return null;
     }
     private static void setModernTarget(Object owner,double lat,double lon,float zoom) {
         if(owner==null||!actual(lat,lon)||Looper.myLooper()!=Looper.getMainLooper())return;
@@ -194,8 +213,9 @@ public final class OsmMapBridge {
         if(owner==null)return;
         LegacyState s=legacy(owner);
         JSONArray p=marker(markerData);
-        if(p!=null&&(!s.target||readOnly(s))){
-            setModernTarget(owner,p.optDouble(1),p.optDouble(0),s.target?(float)s.zoom:18f);
+        if(p!=null){
+            s.markerLat=p.optDouble(1);s.markerLon=p.optDouble(0);
+            if(!s.target||readOnly(s))setModernTarget(owner,s.markerLat,s.markerLon,s.target?(float)s.zoom:18f);
         }
         schedule(owner,null,3,0);
     }
@@ -213,6 +233,7 @@ public final class OsmMapBridge {
         if(owner==null)return;
         LegacyState s=legacy(owner);
         s.modernEnabled=enabled;s.interactionKnown=true;
+        if(!enabled&&actual(s.markerLat,s.markerLon))setModernTarget(owner,s.markerLat,s.markerLon,s.target?(float)s.zoom:18f);
         schedule(owner,null,3,0);
     }
     public static boolean suppressModernIdle(Object owner) {
@@ -854,6 +875,7 @@ public final class OsmMapBridge {
         private void runLegacy() {
             LegacyState s = legacyState;
             seedLegacy();
+            if(directPreview&&!s.target){phase="OSM-05";return;}
             if (!s.target || !legacyAnchor()) { phase="OSM-02"; return; }
             try {
                 String command = "(function(){if(!window.vtsMap)return null;";

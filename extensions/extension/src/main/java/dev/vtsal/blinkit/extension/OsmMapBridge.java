@@ -71,6 +71,31 @@ public final class OsmMapBridge {
     public static void observeView(Object owner) {
         if(owner!=null) schedule(owner,optionalField(owner,"e"),0,0);
     }
+    // Capture the actual bind parameters, even when native Maps returns early.
+    // Keep models scoped to the bound view; never reuse another address's marker.
+    private static final Map<Object, ModelBinding> MODELS=new WeakHashMap<>();
+    private static final class ModelBinding {
+        final Object data, extra;
+        ModelBinding(Object d,Object e){data=d;extra=e;}
+    }
+    public static void bindMapData(Object owner,Object data) {
+        if(owner==null)return;
+        ModelBinding old=MODELS.get(owner);
+        MODELS.put(owner,new ModelBinding(data,old!=null && old.data==data?old.extra:null));
+        observeView(owner);
+    }
+    public static void bindMapSnippet(Object holder,Object snippet) {
+        Object owner=optionalField(holder,"d");
+        if(owner==null)return;
+        MODELS.put(owner,new ModelBinding(optionalField(snippet,"mapData"),optionalField(snippet,"draggableMarker")));
+        observeView(owner);
+    }
+    public static void observeCrystal(Object owner) { if(owner!=null)schedule(owner,null,1,0); }
+    private static FrameLayout findMapView(View v) {
+        if(v instanceof FrameLayout && MAP_VIEW.equals(v.getClass().getName()))return (FrameLayout)v;
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){FrameLayout found=findMapView(g.getChildAt(i));if(found!=null)return found;}}
+        return null;
+    }
     // A legacy fragment's requested and rendered coordinates are distinct.
     // No world-map default, fabricated GPS coordinate or unverified pin is
     // allowed to replace the app's selected address.
@@ -80,6 +105,7 @@ public final class OsmMapBridge {
         boolean target, chosen, dispatching, pending = true, touching, announced;
         int serial;
         WeakReference<Session> session;
+        WeakReference<Object> boundView;
     }
     private static LegacyState legacy(Object owner) {
         LegacyState s = LEGACY.get(owner);
@@ -101,6 +127,8 @@ public final class OsmMapBridge {
             if(s.chosen && !s.pending && Math.abs(s.chosenLat-lat)<1e-7 && Math.abs(OsmGeometry.wrapLongitude(s.chosenLon-lon))<1e-7 && Math.abs(s.chosenZoom-z)<.01)return;
             s.lat=lat;s.lon=lon;s.zoom=z;
             s.target = true; s.pending = true; s.announced = false; s.serial++;
+            Session active=s.session==null?null:s.session.get();
+            if(active==null||active.closed)observeLegacy(owner);
         } catch (Exception ignored) { Log.w(TAG, "Invalid native camera target"); }
     }
     public static Object legacyCamera(Object owner) {
@@ -158,15 +186,33 @@ public final class OsmMapBridge {
         schedule(owner, null, 2, 0);
     }
 
+    public static void rebindLegacy(Object owner) {
+        if(owner==null)return;
+        LegacyState s=legacy(owner);
+        Object view=optionalField(owner,"b2");
+        Object old=s.boundView==null?null:s.boundView.get();
+        if(old!=null&&old!=view){
+            Session active=s.session==null?null:s.session.get();
+            if(active!=null)active.close();
+            s.target=false;s.chosen=false;s.pending=true;s.touching=false;s.announced=false;s.serial++;
+        }
+        if(view!=null)s.boundView=new WeakReference<>(view);
+        observeLegacy(owner);
+    }
+
     private static void schedule(Object owner, Object map, int kind, int attempt) {
-        if (owner == null || (map == null && kind == 1)) return;
+        if (owner == null) return;
         MAIN.postDelayed(() -> {
             try {
-                Object current = kind == 2 ? optionalField(owner, "T1") : kind == 0 ? optionalField(owner,"e") : map;
-                if(current==null && kind==0) current=map;
+                Object current = kind == 2 ? optionalField(owner, "T1") :
+                    kind == 0 ? optionalField(owner,"e") : optionalField(owner,"b1");
+                if(current==null)current=map;
                 Object container = kind == 1 ? ((Fragment) owner).getView() :
                     optionalField(owner, kind == 2 ? "b2" : "d");
-                if (current == null) {
+                if(kind==0 && !(container instanceof FrameLayout) && owner instanceof View)container=findMapView((View)owner);
+                // Read-only maps may render directly from their models before
+                // Google's callback. Legacy address selection retains its guard.
+                if (current == null && kind == 2) {
                     if (attempt < 40) schedule(owner, map, kind, attempt + 1);
                     else Log.w(TAG, "Native map-ready callback not available");
                     return;
@@ -188,7 +234,7 @@ public final class OsmMapBridge {
                 WeakReference<Session> ref = SESSIONS.get(frame);
                 Session previous = ref == null ? null : ref.get();
                 if (previous != null) {
-                    if (previous.map == current && !previous.closed && previous.web.getParent()==frame) return;
+                    if (previous.owner == owner && previous.kind==kind && previous.map == current && !previous.closed && previous.web.getParent()==frame) return;
                     previous.close();
                 }
                 Session session = new Session(frame, owner, current, kind);
@@ -304,10 +350,10 @@ public final class OsmMapBridge {
         JSONObject cachedFeatures;
         Session(FrameLayout f, Object o, Object m, int type) throws ReflectiveOperationException {
             frame = f; owner = o; map = m; kind = type;
-            getCamera = map.getClass().getMethod("h");
-            getProjection = map.getClass().getMethod("i");
+            getCamera = map==null?null:map.getClass().getMethod("h");
+            getProjection = map==null?null:map.getClass().getMethod("i");
             legacyState = type == 2 ? legacy(o) : null;
-            if (legacyState != null) legacyState.session = new WeakReference<>(this);
+            if (legacyState != null) {legacyState.session = new WeakReference<>(this);legacyState.boundView=new WeakReference<>(f);}
             web = new PassiveWebView(frame, this);
             status = new TextView(frame.getContext());
             status.setTextColor(Color.WHITE);
@@ -411,6 +457,7 @@ public final class OsmMapBridge {
         }
 
         private JSONObject camera() throws Exception {
+            if(getCamera==null||getProjection==null)return null;
             Object cam = getCamera.invoke(map);
             Object ll = field(cam, "a");
             JSONArray coord = coordinate(ll);
@@ -493,16 +540,22 @@ public final class OsmMapBridge {
                     JSONArray line = nativeLine(optionalField(owner, name));
                     if (line != null) lines.put(line);
                 }
+                for(String name:new String[]{"r1","s1","v1"})append(markers,coordinate(optionalField(owner,name)));
                 if (lines.length() == 0) {
                     JSONArray line = modelLine(optionalField(owner, "a1"));
                     if (line != null) lines.put(line);
                 }
             } else if (kind == 0 && !addressScreen(frame)) {
-                Object data = optionalField(owner, "X0");
+                ModelBinding binding=MODELS.get(owner);
+                Object data = binding==null?optionalField(owner,"X0"):binding.data;
+                if(binding!=null)append(markers,marker(binding.extra));
                 Object list = optionalField(data, "markers");
                 if (list instanceof List<?>) {
                     for (Object m : (List<?>) list) append(markers, marker(m));
                 }
+                Object expanded=optionalField(data,"expandedMarkers");
+                if(Boolean.TRUE.equals(optionalField(data,"isExpanded")) && expanded instanceof List<?>)
+                    for(Object m:(List<?>)expanded)append(markers,marker(m));
                 Object paths = optionalField(data, "paths");
                 if (paths instanceof List<?>) for (Object path : (List<?>)paths) {
                     if (lines.length() >= 32) break;
@@ -557,8 +610,13 @@ public final class OsmMapBridge {
             // camera request arrived before this renderer attached.
             try {
                 Object address = optionalField(owner, "Q1");
-                if (address == null) return;
-                double lat = number(call(address, "U")), lon = number(call(address, "Z"));
+                double lat=Double.NaN,lon=Double.NaN;
+                if(address!=null){lat=number(call(address,"U"));lon=number(call(address,"Z"));}
+                if(!actual(lat,lon)){
+                    JSONArray p=coordinate(optionalField(owner,"V1"));
+                    if(p==null)return;
+                    lat=p.getDouble(1);lon=p.getDouble(0);
+                }
                 if (!actual(lat, lon)) return;
                 s.lat=lat; s.lon=lon; s.zoom=18; s.target=true; s.pending=true; s.serial++;
             } catch (Exception ignored) {}
@@ -641,6 +699,7 @@ public final class OsmMapBridge {
                     JSONObject c=modelCamera(cachedFeatures);
                     if(c==null){try{c=camera();}catch(Exception|LinkageError ignored){}}
                     if (c == null) {
+                        // A missing/recycled model must not keep an unrelated pin visible.
                         phase = "OSM-02";
                         visible = false;
                         web.setAlpha(0f);

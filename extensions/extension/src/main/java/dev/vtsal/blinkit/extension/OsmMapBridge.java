@@ -40,6 +40,27 @@ import java.util.WeakHashMap;
  */
 public final class OsmMapBridge {
     private static final String TAG = "VtsalOsmMap";
+    private static int pageCalls,pageBound,actionCalls,configCalls,markerCalls,explicitCalls,moveCalls,attachCalls,attachErrors;
+    private static String reviewStage="none";
+    public static String reviewTrace(){
+        StringBuilder out=new StringBuilder("page ").append(pageCalls).append('/').append(pageBound)
+            .append(" action ").append(actionCalls).append('/').append(configCalls)
+            .append(" marker ").append(markerCalls).append(" explicit ").append(explicitCalls)
+            .append(" move ").append(moveCalls).append("\nattach ").append(attachCalls).append(" err ").append(attachErrors)
+            .append(" last ").append(reviewStage);
+        int count=0;
+        for(WeakReference<Session> ref:SESSIONS.values()){
+            Session s=ref.get();
+            if(s==null||s.closed||!s.frame.isAttachedToWindow()||!s.frame.isShown())continue;
+            if(count++>=4)break;
+            out.append("\nS").append(s.kind).append(s.directPreview?" review":"")
+                .append(" ").append(s.phase).append(" loaded=").append(s.loaded?1:0)
+                .append(" vis=").append(s.visible?1:0).append(" a=").append(Math.round(s.web.getAlpha()*100))
+                .append(" target=").append(s.legacyState!=null&&s.legacyState.target?1:0)
+                .append(" lock=").append(s.legacyState!=null&&s.lockedLegacy()?1:0);
+        }
+        return out.toString();
+    }
     private static final String ORIGIN = "https://blinkit-map.invalid/";
     private static final String TILE_HOST = "tiles.openfreemap.org";
     private static final String MAP_VIEW = "com.google.android.gms.maps.MapView";
@@ -154,13 +175,15 @@ public final class OsmMapBridge {
     // Read only the initial coordinate and interaction policy, never address text.
     public static void bindAddressPage(Object fragment) {
         if(fragment==null)return;
+        pageCalls++;reviewStage="page-entry";
         MAIN.post(()->{
             try {
                 Object binding=field(fragment,"J1");
                 Object owner=field(binding,"d");
                 if(!(owner instanceof View)||!ADDRESS_VIEW.equals(owner.getClass().getName()))return;
                 Object model=call(fragment,"I4");
-                if(model==null)return;
+                if(model==null){reviewStage="model-null";return;}
+                pageBound++;reviewStage="page-bound";
                 LegacyState s=legacy(owner);
                 Object old=s.pageModel==null?null:s.pageModel.get();
                 if(old!=model){
@@ -183,7 +206,7 @@ public final class OsmMapBridge {
                     Log.i(TAG,s.pageReadOnly?"Read-only address page bound":"Interactive address page bound");
                 }
                 schedule(owner,null,3,0);
-            }catch(Exception|LinkageError ignored){Log.w(TAG,"Address page model unavailable");}
+            }catch(Exception|LinkageError ignored){reviewStage="page-"+ignored.getClass().getSimpleName();Log.w(TAG,"Address page model unavailable");}
         });
     }
     // J4 receives the genuine server action BEFORE Google Maps gates its
@@ -196,6 +219,7 @@ public final class OsmMapBridge {
         if(Looper.myLooper()!=Looper.getMainLooper()){
             MAIN.post(()->captureAddressAction(fragment,action));return;
         }
+        actionCalls++;reviewStage="action-entry";
         try{
             Object owner=field(field(fragment,"J1"),"d");
             if(!(owner instanceof FrameLayout)||!ADDRESS_VIEW.equals(owner.getClass().getName()))return;
@@ -213,24 +237,26 @@ public final class OsmMapBridge {
             s.pageReadOnly=Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction"));
             float zoom=(float)number(field(model,"zoomLevel"));
             if(CONFIG_ACTION.equals(type)){
+                configCalls++;reviewStage="config";
                 // The exact native draggableMarker is authoritative for the
                 // delivery pin. Do not guess from unrelated POI markers.
                 JSONArray point=marker(field(action,"draggableMarker"));
                 if(point!=null){
+                    markerCalls++;reviewStage="config-marker";
                     s.markerLat=point.getDouble(1);s.markerLon=point.getDouble(0);
                     if(readOnly(s)||!s.target)setModernTarget(owner,s.markerLat,s.markerLon,zoom);
                     Log.i(TAG,"Address config received before native map gate; marker available");
                 }else{
                     double[] explicit=explicitAddress(call(model,"n"));
-                    if(explicit!=null&&(readOnly(s)||!s.target))setModernTarget(owner,explicit[0],explicit[1],zoom);
+                    if(explicit!=null){explicitCalls++;if(readOnly(s)||!s.target)setModernTarget(owner,explicit[0],explicit[1],zoom);}
                     Log.i(TAG,"Address config received before native map gate; no draggable marker");
                 }
             }else{
                 double lat=number(field(action,"latitude")),lon=number(field(action,"longitude"));
-                if(actual(lat,lon))setModernTarget(owner,lat,lon,zoom);
+                if(actual(lat,lon)){moveCalls++;setModernTarget(owner,lat,lon,zoom);}
             }
             schedule(owner,null,3,0);
-        }catch(Exception|LinkageError ignored){Log.w(TAG,"Address action capture unavailable");}
+        }catch(Exception|LinkageError ignored){reviewStage="action-"+ignored.getClass().getSimpleName();Log.w(TAG,"Address action capture unavailable");}
     }
     private static double[] explicitAddress(Object api) {
         if(api==null)return null;
@@ -433,8 +459,10 @@ public final class OsmMapBridge {
                 Session session = new Session(frame, owner, current, kind);
                 SESSIONS.put(frame, new WeakReference<>(session));
                 session.start();
+                attachCalls++;reviewStage="attach-"+kind;
                 Log.i(TAG, "Renderer attached to map kind " + kind);
             } catch (Exception | LinkageError ignored) {
+                attachErrors++;reviewStage="attach-"+ignored.getClass().getSimpleName();
                 Log.w(TAG, "Could not attach map renderer");
             }
         }, attempt == 0 ? 0 : 250);

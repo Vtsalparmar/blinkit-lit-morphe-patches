@@ -2,9 +2,16 @@
 (function () {
     'use strict';
     let map = null, data = {markers:[],lines:[]}, hasTiles = false, fatal = false;
-    let independent=false, serial=-1, revision=0, lastLayout='', layoutOnly=false, preview=false;
+    let independent=false, serial=-1, revision=0, lastLayout='', layoutOnly=false, preview=false, fixedSelection=false;
     let reviewHome=null, reviewPin=null, reviewSize='', lastBrowse=0, labelCount=-1, assetErrors=0, sourceCounts={roads:0,places:0,pois:0,house:0,other:0}, styleErrors=0, fallbackCount=0;
+    function placeSelectionPin(c){
+        const pin=document.getElementById('selection-pin');
+        if(!pin)return;
+        pin.hidden=!fixedSelection;
+        if(fixedSelection){pin.style.left=(c.x*100)+'%';pin.style.top=(c.y*100)+'%';}
+    }
     function applyReviewMarker() {
+        if(fixedSelection&&reviewPin){reviewPin.remove();reviewPin=null;}
         if(!preview||!map)return;
         const point=data.markers[0];
         if(!Array.isArray(point)||point.length!==2){
@@ -21,7 +28,7 @@
         for (const line of data.lines) if (Array.isArray(line) && line.length >= 2) {
             features.push({type:'Feature',properties:{kind:'route'},geometry:{type:'LineString',coordinates:line}});
         }
-        for (const point of preview?[]:data.markers) if (Array.isArray(point) && point.length === 2) {
+        for (const point of (preview||fixedSelection)?[]:data.markers) if (Array.isArray(point) && point.length === 2) {
             features.push({type:'Feature',properties:{kind:'marker'},geometry:{type:'Point',coordinates:point}});
         }
         map.getSource('vts-data').setData({type:'FeatureCollection',features});
@@ -117,7 +124,7 @@
         const occupied=[],seen=new Set();
         const w=window.innerWidth,h=window.innerHeight;
         let pin=null;
-        try{if(data.markers.length)pin=map.project(data.markers[0]);}catch(e){}
+        try{if(fixedSelection)pin={x:w/2,y:h/2};else if(data.markers.length)pin=map.project(data.markers[0]);}catch(e){}
         const points=[...places.map(f=>[f,actualName(f.properties)]),...pois.map(f=>[f,poiText(f.properties)])];
         for(const [f,name] of points){
             if(fallbackCount>=12)break;
@@ -143,6 +150,8 @@
     function camera(c) {
         if (fatal || !Array.isArray(c.center) || !Number.isFinite(c.zoom)) return;
         preview=c.preview===true;
+        fixedSelection=!preview&&c.fixedSelection===true&&Number.isInteger(c.serial);
+        placeSelectionPin(c);
         placeAttribution(c);
         const options={center:c.center,zoom:Math.max(0,Math.min(24,c.zoom)),bearing:c.bearing,pitch:0,padding:padding(c)};
         if(preview)reviewHome={center:c.center.slice(),zoom:options.zoom};
@@ -164,6 +173,7 @@
                     map.on('moveend',function(){lastBrowse=Date.now();});
                 }
                 if (independent) {
+                    map.on('movestart',clearFallback);
                     map.touchZoomRotate.disableRotation();
                     map.on('moveend',function(){if(!layoutOnly)revision++;});
                 }
@@ -177,13 +187,13 @@
                 map.on('sourcedata',function(e){if(e.sourceId !== 'vts-data' && e.tile && e.isSourceLoaded) hasTiles=true;});
                 map.on('idle',function(){
                     if(map.isStyleLoaded() && map.areTilesLoaded() && !fatal)hasTiles=true;
-                    if(preview)try{
+                    if(preview||independent)try{
                         const ids=map.getStyle().layers.filter(l=>l.type==='symbol'&&l.layout?.['text-field']).map(l=>l.id);
                         labelCount=ids.length?map.queryRenderedFeatures({layers:ids}).length:0;
                         inspectReviewData();
                     }catch(e){}
                 });
-                map.on('error',function(){if(preview)assetErrors=Math.min(999,assetErrors+1);});
+                map.on('error',function(){if(preview||independent)assetErrors=Math.min(999,assetErrors+1);});
                 map.on('webglcontextlost',function(){fatal=true;hasTiles=false;});
             } catch(e) { fatal=true; }
         } else {
@@ -193,6 +203,7 @@
     function selection(c) {
         if(fatal) return {fatal:true};
         if (!independent || !map) return null;
+        placeSelectionPin(c);
         const key=[c.x,c.y,window.innerWidth,window.innerHeight,c.locked].join('/');
         if(key!==lastLayout) {
             placeAttribution(c);

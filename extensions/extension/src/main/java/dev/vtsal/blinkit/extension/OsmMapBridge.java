@@ -44,6 +44,8 @@ public final class OsmMapBridge {
     private static final String TILE_HOST = "tiles.openfreemap.org";
     private static final String MAP_VIEW = "com.google.android.gms.maps.MapView";
     private static final String ADDRESS_VIEW = "com.blinkit.commons.ui.ui.customviews.AddressMapView";
+    private static final String CONFIG_ACTION="com.blinkit.commons.ui.base.action.blinkitaction.models.SetMapConfigAction";
+    private static final String MOVE_ACTION="com.blinkit.quickdelivery.base.action.blinkitaction.MoveToMapCoordinateActionData";
     private static final String BMAP_VIEW = "com.blinkit.commons.ui.base.gms.BMapView";
     private static final String LAT_LNG = "com.google.android.gms.maps.model.LatLng";
     private static final String MARKER_DATA = "com.blinkit.commons.ui.base.data.MarkerData";
@@ -183,6 +185,52 @@ public final class OsmMapBridge {
                 schedule(owner,null,3,0);
             }catch(Exception|LinkageError ignored){Log.w(TAG,"Address page model unavailable");}
         });
+    }
+    // J4 receives the genuine server action BEFORE Google Maps gates its
+    // runnable on BMapView.g. Do not execute that runnable or pretend that
+    // Google finished loading. Only mirror the visual coordinate payload.
+    public static void captureAddressAction(Object fragment,Object action) {
+        if(fragment==null||action==null)return;
+        String type=action.getClass().getName();
+        if(!CONFIG_ACTION.equals(type)&&!MOVE_ACTION.equals(type))return;
+        if(Looper.myLooper()!=Looper.getMainLooper()){
+            MAIN.post(()->captureAddressAction(fragment,action));return;
+        }
+        try{
+            Object owner=field(field(fragment,"J1"),"d");
+            if(!(owner instanceof FrameLayout)||!ADDRESS_VIEW.equals(owner.getClass().getName()))return;
+            Object model=call(fragment,"I4");
+            if(model==null)return;
+            LegacyState s=legacy(owner);
+            Object old=s.pageModel==null?null:s.pageModel.get();
+            if(s.pageModel!=null&&old!=model){
+                Session active=s.session==null?null:s.session.get();
+                if(active!=null&&!active.closed)active.close();
+                s.target=false;s.chosen=false;s.pending=true;s.announced=false;
+                s.markerLat=Double.NaN;s.markerLon=Double.NaN;s.serial++;
+            }
+            s.pageModel=new WeakReference<>(model);
+            s.pageReadOnly=Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction"));
+            float zoom=(float)number(field(model,"zoomLevel"));
+            if(CONFIG_ACTION.equals(type)){
+                // The exact native draggableMarker is authoritative for the
+                // delivery pin. Do not guess from unrelated POI markers.
+                JSONArray point=marker(field(action,"draggableMarker"));
+                if(point!=null){
+                    s.markerLat=point.getDouble(1);s.markerLon=point.getDouble(0);
+                    if(readOnly(s)||!s.target)setModernTarget(owner,s.markerLat,s.markerLon,zoom);
+                    Log.i(TAG,"Address config received before native map gate; marker available");
+                }else{
+                    double[] explicit=explicitAddress(call(model,"n"));
+                    if(explicit!=null&&(readOnly(s)||!s.target))setModernTarget(owner,explicit[0],explicit[1],zoom);
+                    Log.i(TAG,"Address config received before native map gate; no draggable marker");
+                }
+            }else{
+                double lat=number(field(action,"latitude")),lon=number(field(action,"longitude"));
+                if(actual(lat,lon))setModernTarget(owner,lat,lon,zoom);
+            }
+            schedule(owner,null,3,0);
+        }catch(Exception|LinkageError ignored){Log.w(TAG,"Address action capture unavailable");}
     }
     private static double[] explicitAddress(Object api) {
         if(api==null)return null;

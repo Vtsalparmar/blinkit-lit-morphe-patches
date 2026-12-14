@@ -38,6 +38,10 @@ private object LegacyCameraIdle : Fingerprint(
 private object LegacyConfirm : Fingerprint(definingClass = LEGACY, name = "Z3",
     parameters = emptyList(), returnType = "V")
 
+private object NativeMapAttached : Fingerprint(definingClass = BMAP, name = "onAttachedToWindow",
+    parameters = emptyList(), returnType = "V")
+private object NativeMapData : Fingerprint(definingClass = BMAP, name = "setData",
+    parameters = listOf("Lcom/blinkit/commons/ui/base/data/MapData;"), returnType = "V")
 private object NativeMapReady : Fingerprint(definingClass = BMAP, name = "T0",
     parameters = listOf(BMAP, GOOGLE), returnType = "V")
 private object CrystalReady : Fingerprint(definingClass = CRYSTAL, name = "a",
@@ -133,6 +137,16 @@ val openStreetMap = patch(
             :stock_confirm
             nop
         """.trimIndent())
+        // Shared map widgets may be reused or rebound without a second
+        // map-ready callback. Observe their original attachment and data bind.
+        val attached = NativeMapAttached.method
+        check(attached.accessFlags == 0x11 && attached.implementation?.registerCount == 4)
+        attached.addInstructions(0,
+            "invoke-static/range {p0 .. p0}, $BRIDGE->observeView(Ljava/lang/Object;)V")
+        val data = NativeMapData.method
+        check(data.accessFlags == 1 && data.implementation?.registerCount == 27)
+        data.addInstructions(0,
+            "invoke-static/range {p0 .. p0}, $BRIDGE->observeView(Ljava/lang/Object;)V")
         OsmAssets.install()
     }
 }

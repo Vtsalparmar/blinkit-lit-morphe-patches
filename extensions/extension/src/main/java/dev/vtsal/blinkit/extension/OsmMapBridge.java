@@ -166,7 +166,7 @@ public final class OsmMapBridge {
     }
     public static void bindAddressPage(Object fragment) {
         if(fragment==null)return;
-        
+
         MAIN.post(()->{
             try {
                 Object binding=field(fragment,"J1");
@@ -174,7 +174,7 @@ public final class OsmMapBridge {
                 if(!(owner instanceof View)||!ADDRESS_VIEW.equals(owner.getClass().getName()))return;
                 Object model=call(fragment,"I4");
                 if(model==null){return;}
-                
+
                 LegacyState s=legacy(owner);
                 Object old=s.pageModel==null?null:s.pageModel.get();
                 if(old!=model){
@@ -218,7 +218,7 @@ public final class OsmMapBridge {
         if(Looper.myLooper()!=Looper.getMainLooper()){
             MAIN.post(()->captureAddressAction(fragment,action));return;
         }
-        
+
         try{
             Object owner=field(field(fragment,"J1"),"d");
             if(!(owner instanceof FrameLayout)||!ADDRESS_VIEW.equals(owner.getClass().getName()))return;
@@ -239,13 +239,13 @@ public final class OsmMapBridge {
             s.pageReadOnly=Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction"));s.pagePolicyKnown=true;
             float zoom=(float)number(field(model,"zoomLevel"));
             if(CONFIG_ACTION.equals(type)){
-                
+
                 s.configFragment=new WeakReference<>(fragment);s.configAction=new WeakReference<>(action);s.editBindAttempts=0;
                 // The exact native draggableMarker is authoritative for the
                 // delivery pin. Do not guess from unrelated POI markers.
                 JSONArray point=marker(field(action,"draggableMarker"));
                 if(point!=null){
-                    
+
                     s.markerLat=point.getDouble(1);s.markerLon=point.getDouble(0);
                     if(!samePageTarget(s,s.markerLat,s.markerLon)&&(readOnly(s)||!s.target))setModernTarget(owner,s.markerLat,s.markerLon,zoom);
                     Log.i(TAG,"Address config received before native map gate; marker available");
@@ -382,7 +382,7 @@ public final class OsmMapBridge {
         if(next==s.reviewSurface)return false;
         s.reviewSurface=next;
         s.pending=true;s.chosen=false;s.touching=false;s.announced=false;s.selectionGate.cancel();s.serial++;
-        
+
         return true;
     }
     private static void resetEditBinding(LegacyState s){
@@ -428,7 +428,7 @@ public final class OsmMapBridge {
                 s.modernListener=true;s.installedConfig=new WeakReference<>(action);
                 // A listener replacement is not a camera movement.
                 s.pending=true;
-                
+
             }
         }catch(Exception|LinkageError ignored){}
     }
@@ -607,10 +607,10 @@ public final class OsmMapBridge {
                 Session session = new Session(frame, owner, current, kind);
                 SESSIONS.put(frame, new WeakReference<>(session));
                 session.start();
-                
+
                 Log.i(TAG, "Renderer attached to map kind " + kind);
             } catch (Exception | LinkageError ignored) {
-                
+
                 Log.w(TAG, "Could not attach map renderer");
             }
         }, attempt == 0 ? 0 : 250);
@@ -1360,7 +1360,7 @@ public final class OsmMapBridge {
             if(!visible && !pending && nowTick-lastHealthy>25000)reload();
             if(visible&&nowTick-lastHealthy<2000){
                 if(healthySince==0)healthySince=nowTick;
-                if(nowTick-healthySince>=60000){reloads=0;nextReload=0;}
+                if(nowTick-healthySince>=60000){reloads=0;nextReload=0;RESTART_COUNTS.remove(frame);healthySince=nowTick;}
             }else healthySince=0;
             if (loaded && !pending && frame.isShown() && frame.getWidth() > 0 && frame.getHeight() > 0
                     && frame.getWindowVisibility() == View.VISIBLE) {
@@ -1439,7 +1439,7 @@ public final class OsmMapBridge {
                 android.os.SystemClock.uptimeMillis() - started >= 10000;
             status.setText("Map unavailable. Check your connection.");
             status.setVisibility(showFailure ? View.VISIBLE : View.GONE);
-            frame.postDelayed(this, legacyState==null&&visible?350:180);
+            frame.postDelayed(this, legacyState==null?(visible?350:500):180);
         }
         @Override public void onViewAttachedToWindow(View v) {}
         @Override public void onViewDetachedFromWindow(View v) { close(); }

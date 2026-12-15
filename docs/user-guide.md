@@ -22,7 +22,7 @@ See the [patch reference](../PATCHES.md) for current supported versions. v0.0.4 
 
 - Fix maps restores address selection and live delivery tracking using OpenStreetMap data through OpenFreeMap. No personal API key is needed. Map detail depends on available regional data. Tile requests reveal the viewed map area to the tile service; Blinkit's original address and delivery APIs remain in use.
 
-- Insights replaces District while enabled; spending insights depend on available history.
+- Insights replaces District while enabled; spending insights depend on available history. Automatic sync can reuse older orders from a complete scan less than 24 hours old when recent orders match. Choose **Sync now** to rescan all pages, including older cancellations and refunds.
 - Live cart value excludes checkout charges.
 - Privacy patches reduce selected AppsFlyer analytics, not all tracking.
 - Refresh rate depends on your Android device.

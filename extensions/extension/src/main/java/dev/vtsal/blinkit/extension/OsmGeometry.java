@@ -42,6 +42,30 @@ public final class OsmGeometry {
         public boolean consume(){if(!armed)return false;armed=false;return true;}
         public void cancel(){armed=false;}
     }
+    // A double-tap has no drag slop or second pointer. Require both a
+    // genuine Android release and a fresh MapLibre tap zoom for this target.
+    public static final class TapZoomGate {
+        private int target=-1,seen;
+        private boolean released;
+        public void release(int serial){
+            if(target!=serial){target=serial;seen=0;}
+            released=true;
+        }
+        public void reset(){target=-1;seen=0;released=false;}
+        public void cancel(){released=false;}
+        public boolean accept(int serial,int token,boolean editable){
+            if(serial!=target||token<=seen)return false;
+            seen=token;
+            boolean allow=released&&editable;
+            released=false;
+            return allow;
+        }
+    }
+    public static long pollDelay(boolean editor,boolean visible,boolean active,boolean tracking,long idle){
+        if(editor)return !visible||active||idle<3000?180:450;
+        if(!visible)return 500;
+        return tracking||idle<3000?350:900;
+    }
     public static boolean sameCoordinate(double lat,double lon,double otherLat,double otherLon) {
         return valid(lat,lon)&&valid(otherLat,otherLon)&&Math.abs(lat-otherLat)<1e-7&&Math.abs(wrapLongitude(lon-otherLon))<1e-7;
     }

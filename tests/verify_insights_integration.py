@@ -52,3 +52,18 @@ assert "reveal(hero,0)" in controller and "updateFilters(firstReveal)" in contro
 assert "barHeight*progress" in controller and "growth.cancel()" in controller
 assert "calendarBody.animate().alpha(1f)" in controller
 assert "active&&i==1" in sources["InsightsTabGlyph.java"]
+
+# Account invalidation must notify before any delayed resync. No dashboard
+# shortcut is allowed to retain the previous account's views or dialogs.
+change=sync.split("private static void accountChanged(){")[1].split("static long accountEpoch")[0]
+assert change.index("invalidate(true)") < change.index("notifyUI()") < change.index("postDelayed")
+invalidate=sync.split("private static void invalidate(boolean erase){")[1].split("private static void cancelCurrent")[0]
+for item in ("snapshot=null","visibleAccount=null","accountEpoch++","SpendingHistoryCapture.reset()","HistoryCache.clear(app)"):
+    assert item in invalidate
+refresh=controller.split("private void syncChanged(){")[1].split("}else if")[0]
+for item in ("displayedEpoch!=NativeHistorySync.accountEpoch()", "auxDialog.dismiss()", "periodDialog.dismiss()", "mount.removeAllViews()","selectedDay=null"):
+    assert item in refresh
+assert 'Alpha 37' not in sync
+worker=sync.split('run.task=IO.submit(()->{')[1].split('MAIN.post(')[0]
+assert "SpendingHistoryCapture.parsePage(result)" in worker
+print("Sign-out, account switching, dashboard cleanup and worker parsing guards passed")

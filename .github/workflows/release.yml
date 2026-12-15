@@ -1,7 +1,7 @@
 name: Verified release candidate
 on:
   push:
-    branches: [main, release/0.0.5-candidate]
+    branches: [main, release/0.0.5-candidate, release/0.0.5-candidate-2]
   workflow_dispatch:
     inputs:
       publish:
@@ -26,7 +26,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Verify device-tested address and unrelated patch scope
+      - name: Verify device-tested address flow and Candidate 2 change scope
         run: python3 tests/verify_0_0_5_scope.py
       - name: Test OSM geometry and JavaScript syntax
         run: |

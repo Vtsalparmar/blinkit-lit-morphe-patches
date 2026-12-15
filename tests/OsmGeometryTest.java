@@ -54,6 +54,19 @@ public class OsmGeometryTest {
         check(OsmGeometry.sameCoordinate(23,73,23,73));
         check(!OsmGeometry.sameCoordinate(23,73,23.0001,73));
         check(!OsmGeometry.sameCoordinate(23,73,Double.NaN,73));
+        OsmGeometry.TapZoomGate taps=new OsmGeometry.TapZoomGate();
+        check(!taps.accept(1,1,true));
+        taps.release(1);
+        check(!taps.accept(1,0,true));
+        check(taps.accept(1,1,true));
+        check(!taps.accept(1,1,true));
+        taps.release(1);taps.cancel();check(!taps.accept(1,2,true));
+        taps.release(1);check(!taps.accept(1,3,false));
+        taps.release(2);check(!taps.accept(1,4,true));check(taps.accept(2,1,true));
+        taps.reset();check(!taps.accept(2,1,true));
+        check(OsmGeometry.pollDelay(true,true,true,false,8000)==180);
+        check(OsmGeometry.pollDelay(false,true,false,true,8000)==350);
+        check(OsmGeometry.pollDelay(false,true,false,false,8000)==900);
         OsmGeometry.SelectionGate gate=new OsmGeometry.SelectionGate();
         // Initial map load, arbitrary server refreshes and repeated idle polls.
         for(int i=0;i<20;i++)check(!gate.consume());

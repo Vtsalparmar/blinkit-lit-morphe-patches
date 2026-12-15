@@ -2,6 +2,7 @@
 (function () {
     'use strict';
     let map = null, data = {markers:[],lines:[]}, hasTiles = false, fatal = false;
+    let tapZoom=0;
     let independent=false, serial=-1, revision=0, lastLayout='', layoutOnly=false, preview=false, fixedSelection=false;
     let reviewHome=null, reviewSize='', lastBrowse=0, labelCount=-1, assetErrors=0, sourceCounts={roads:0,places:0,pois:0,house:0,other:0}, styleErrors=0, fallbackCount=0;
     function placeSelectionPin(c){
@@ -119,6 +120,8 @@
         fallbackCount=0;
     }
     function inspectReviewData(){
+        clearFallback();
+        if(labelCount>4||map.getZoom()<13)return;
         const roads=sourceFeatures('transportation_name'), places=sourceFeatures('place'), pois=sourceFeatures('poi'), houses=sourceFeatures('housenumber');
         const water=sourceFeatures('water_name'), parks=sourceFeatures('park');
         sourceCounts={
@@ -128,9 +131,8 @@
             house:houses.filter(f=>actualName(f.properties,['housenumber'])).length,
             other:[...water,...parks].filter(f=>actualName(f.properties)).length
         };
-        clearFallback();
         const root=document.getElementById('review-label-fallback');
-        if(labelCount>4||!root||!root.appendChild||!document.createElement||!map.project||map.getZoom()<13)return;
+        if(!root||!root.appendChild||!document.createElement||!map.project)return;
         // If the style/glyph placement is sparse, show a few real point
         // features using local system fonts. Avoid overlap and the pin area.
         const occupied=[],seen=new Set();
@@ -173,7 +175,7 @@
         const notice=document.getElementById('review-browse-note');
         if(notice)notice.hidden=!preview;
         independent = Number.isInteger(c.serial);
-        if (independent) serial=c.serial;
+        if (independent) { if(serial!==c.serial)tapZoom=0; serial=c.serial; }
         if (!map) {
             try {
                 map=new maplibregl.Map(Object.assign({
@@ -189,6 +191,13 @@
                 }
                 if (independent) {
                     map.on('movestart',clearFallback);
+                    // MapLibre 5.24.1 TapZoomHandler animates around the tap.
+                    // Programmatic zoom, resize and pinch must not arm a tap.
+                    map.on('zoomstart',function(e){
+                        const event=e.originalEvent;
+                        if(!layoutOnly && event?.type==='touchend' &&
+                            event.changedTouches?.length===1 && !event.touches?.length)tapZoom++;
+                    });
                     map.touchZoomRotate.disableRotation();
                     map.on('moveend',function(){if(!layoutOnly)revision++;});
                 }
@@ -199,9 +208,12 @@
                     reviewLabels();
                     applyFeatures();
                 });
-                map.on('sourcedata',function(e){if(e.sourceId !== 'vts-data' && e.tile && e.isSourceLoaded) hasTiles=true;});
+                // MapLibre counts errored tiles as finished. Only an actual
+                // basemap tile can make a fresh renderer visible.
+                map.on('sourcedata',function(e){
+                    if(e.sourceId==='openmaptiles' && e.tile?.state==='loaded' && !e.tile.aborted)hasTiles=true;
+                });
                 map.on('idle',function(){
-                    if(map.isStyleLoaded() && map.areTilesLoaded() && !fatal)hasTiles=true;
                     if(preview||independent)try{
                         const ids=map.getStyle().layers.filter(l=>l.type==='symbol'&&l.layout?.['text-field']).map(l=>l.id);
                         labelCount=ids.length?map.queryRenderedFeatures({layers:ids}).length:0;
@@ -248,7 +260,7 @@
             } finally { layoutOnly=false; }
         }
         const point=map.unproject([window.innerWidth*c.x,window.innerHeight*c.y]);
-        return {serial:serial,revision:revision,lat:point.lat,lon:((point.lng+180)%360+360)%360-180,zoom:map.getZoom(),
+        return {serial:serial,revision:revision,tapZoom:tapZoom,lat:point.lat,lon:((point.lng+180)%360+360)%360-180,zoom:map.getZoom(),
             moving:map.isMoving(),ready:ready(),settled:settled()};
     }
     // A transient tile request must not hide an already painted map.

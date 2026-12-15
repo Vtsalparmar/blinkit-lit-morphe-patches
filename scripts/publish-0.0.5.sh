@@ -13,24 +13,32 @@ git fetch origin main
 python3 tests/verify_android_bundle.py "$staged" 0.0.5
 jq -e '.version=="0.0.5" and (.patches|length)==15 and ([.patches[].default]|all)' release-metadata/patches-list.json >/dev/null
 digest="$(sha256sum "$staged" | cut -d' ' -f1)"
-# Never replace a public asset or an existing tag. A partially completed draft
-# is left intact for explicit maintainer review rather than silently overwritten.
-if gh release view "$tag" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
-  echo "Release/tag already exists; refusing to overwrite." >&2
-  exit 1
+# A failed metadata push must leave the previous stable release as latest.
+# A rerun can resume this run's own staging release after digest verification.
+marker="<!-- candidate-run:$GITHUB_RUN_ID commit:$GITHUB_SHA sha256:$digest -->"
+state="$RUNNER_TEMP/release-state.json"
+if gh release view "$tag" --json body,isDraft,isPrerelease,targetCommitish > "$state"; then
+  jq -e --arg marker "$marker" --arg sha "$GITHUB_SHA" \
+    '(.body|contains($marker)) and (.isDraft or .isPrerelease) and .targetCommitish==$sha' "$state" >/dev/null
+else
+  # Distinguish a missing tag from a failed remote lookup.
+  [[ -z "$(git ls-remote --tags origin "refs/tags/$tag" || echo lookup-failed)" ]]
+  cp docs/releases/0.0.5.md "$RUNNER_TEMP/release-notes.md"
+  printf '\n**Bundle SHA-256:** `%s`\n\n%s\n' "$digest" "$marker" >> "$RUNNER_TEMP/release-notes.md"
+  gh release create "$tag" "$staged" --target "$GITHUB_SHA" --title "Blinkit 0.0.5" --notes-file "$RUNNER_TEMP/release-notes.md" --draft --prerelease
+  gh release view "$tag" --json isDraft > "$state"
 fi
-cp docs/releases/0.0.5.md "$RUNNER_TEMP/release-notes.md"
-printf '\n**Bundle SHA-256:** `%s`\n' "$digest" >> "$RUNNER_TEMP/release-notes.md"
-gh release create "$tag" "$staged" --target "$GITHUB_SHA" --title "Blinkit 0.0.5" --notes-file "$RUNNER_TEMP/release-notes.md" --draft
 mkdir -p "$RUNNER_TEMP/release-check"
 gh release download "$tag" --pattern "$filename" --dir "$RUNNER_TEMP/release-check"
 echo "$digest  $RUNNER_TEMP/release-check/$filename" | sha256sum -c -
 python3 tests/verify_android_bundle.py "$RUNNER_TEMP/release-check/$filename" 0.0.5
 git fetch origin main
 [[ "$(git rev-parse origin/main)" == "$GITHUB_SHA" ]]
-gh release edit "$tag" --draft=false --prerelease=false --latest
+if jq -e '.isDraft' "$state" >/dev/null; then
+  gh release edit "$tag" --draft=false --prerelease=true --latest=false
+fi
 gh release view "$tag" --json name,tagName,isDraft,isPrerelease,assets,url,publishedAt > "$RUNNER_TEMP/published.json"
-jq -e '.tagName=="v0.0.5" and (.isDraft|not) and (.isPrerelease|not) and (.assets|length)==1 and .assets[0].name=="patches-0.0.5.mpp"' "$RUNNER_TEMP/published.json" >/dev/null
+jq -e '.tagName=="v0.0.5" and (.isDraft|not) and .isPrerelease and (.assets|length)==1 and .assets[0].name=="patches-0.0.5.mpp"' "$RUNNER_TEMP/published.json" >/dev/null
 curl --fail --location --retry 3 --silent --show-error "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$filename" -o "$RUNNER_TEMP/public-$filename"
 echo "$digest  $RUNNER_TEMP/public-$filename" | sha256sum -c -
 cp release-metadata/{patches-list.json,PATCHES.md,README.md} .
@@ -51,3 +59,14 @@ git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 git add patches-list.json patches-bundle.json PATCHES.md README.md docs/user-guide.md
 git commit -m "chore: publish Blinkit 0.0.5 source metadata [skip ci]"
 git push origin HEAD:main
+# If promotion fails the source already points to a verified downloadable
+# asset. Retry promotion independently of the immutable asset upload.
+for delay in 0 3 9; do
+  sleep "$delay"
+  if gh release edit "$tag" --prerelease=false --latest; then
+    gh release view "$tag" --json isDraft,isPrerelease | jq -e '(.isDraft or .isPrerelease)|not'
+    exit 0
+  fi
+done
+echo "::error::Source updated. Verify the tag and promote the existing prerelease manually." >&2
+exit 1

@@ -44,3 +44,13 @@ Device-approved candidate: Alpha 37, commit `b09593a5459ed544947ad533bc9e2e3cc1f
 ## Blinkit 0.0.5 candidate
 
 Build 23 (commit 0b0e880b7b7d086f7aeed8fe2dd65f64179fb9a8, run 49502075913) received positive device feedback for restored maps, live tracking and launch behavior. The next candidate preserves the core address-selection and native validation methods and all unrelated patch implementations. It reduces map polling outside visible screens, improves retry backoff and manual recovery, keeps route bounds visible during rider following, removes temporary map diagnostics, and integrates the current main README design. Candidate CI verifies exact compatibility, default selections, all 15 patch descriptions and bundle assets, as well as the protected source scope. Repeat Android device testing on the actual v0.0.5 candidate before publishing, especially save/reopen accuracy, tracking, expansion, slow or interrupted connections and launch time. The earlier device report does not verify these later changes. Public v0.0.4 remains unchanged.
+
+## Candidate 2 checks for Blinkit 18.44.0
+
+Use test accounts and synthetic addresses. Keep screenshots and logs free of personal information.
+
+1. Load the style with all vector tiles unavailable. Expect a retry prompt and no ready map. Reconnect, retry, then interrupt one tile after a successful paint. The map should stay visible.
+2. Double-tap away from the center of the saved-address editor. Verify the pin and native address agree after zoom, with one update. Repeat after dragging, canceling a gesture, changing address, and resizing the sheet. Browsing the read-only preview must never update the address.
+3. Collapse and expand live tracking with a moving rider. Check a route change, a stationary route, paused recentering and a return from the background.
+4. While a sync is running, switch accounts or sign out with the calendar, details or chart dialog open. Prior amounts, selections and dialogs must disappear immediately. An old response must never repopulate the new account.
+5. Compare automatic refresh against **Sync now** on multi-page history. Check inserted orders, changed amounts, cancellations, partial scans, and a cache older than 24 hours. Profile scroll smoothness and idle CPU against the first candidate.

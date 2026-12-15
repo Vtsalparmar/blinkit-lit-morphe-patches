@@ -750,6 +750,7 @@ public final class OsmMapBridge {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 s.touching = true; s.pending = true;s.gestureEpoch++;
+                session.lastChange=android.os.SystemClock.uptimeMillis();
                 downX=event.getX();downY=event.getY();
                 if(session.directEditor&&getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
             }
@@ -763,7 +764,8 @@ public final class OsmMapBridge {
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL){
                 s.touching = false;s.gestureEpoch++;
-                if(action==MotionEvent.ACTION_CANCEL){s.selectionGate.cancel();s.announced=false;}
+                if(action==MotionEvent.ACTION_UP)session.taps.release(s.serial);
+                if(action==MotionEvent.ACTION_CANCEL){session.taps.cancel();s.selectionGate.cancel();s.announced=false;}
                 if(session.directEditor&&getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);
             }
             return handled;
@@ -815,7 +817,10 @@ public final class OsmMapBridge {
             hiddenShimmer=null;
         }
         String lastCamera = "", lastFeatures = "";
-        long featureTime;
+        final OsmRouteCamera routeCamera=new OsmRouteCamera();
+        final OsmGeometry.TapZoomGate taps=new OsmGeometry.TapZoomGate();
+        long featureTime,lastChange;
+        String cachedJson="";
         JSONObject cachedFeatures;
         Session(FrameLayout f, Object o, Object m, int type) throws ReflectiveOperationException {
             frame = f; owner = o; map = m; kind = type;
@@ -954,7 +959,7 @@ public final class OsmMapBridge {
             recoveryBlocked=false;
             reloads++;nextReload=now+OsmGeometry.recoveryDelay(reloads);healthySince=0;
             recovering=true;loaded=false;pending=false;evaluation++;
-            sentSerial=-1;seenRevision=-1;lastCamera="";lastFeatures="";
+            sentSerial=-1;seenRevision=-1;lastCamera="";lastFeatures="";taps.reset();
             if(legacyState!=null){
                 if(legacyState.chosen && !legacyState.pending){legacyState.lat=legacyState.chosenLat;legacyState.lon=legacyState.chosenLon;legacyState.zoom=legacyState.chosenZoom;}
                 legacyState.pending=true;
@@ -1026,50 +1031,10 @@ public final class OsmMapBridge {
                     }
                 }
             }
-            JSONArray markers=features.optJSONArray("markers"),lines=features.optJSONArray("lines");
-            if(markers==null || lines==null)return null;
-            JSONArray points=new JSONArray();
+            JSONObject camera=routeCamera.fit(features,frame.getWidth(),frame.getHeight(),frame.getResources().getDisplayMetrics().density);
+            if(camera==null)return null;
             JSONArray riders=features.optJSONArray("riders");
             boolean tracking=riders!=null&&riders.length()>0;
-            for(int i=0;i<markers.length();i++)points.put(markers.getJSONArray(i));
-            if(tracking)for(int i=0;i<riders.length();i++)points.put(riders.getJSONArray(i));
-            // Fit the genuine route as well as live markers so bends are not clipped.
-            for(int i=0;i<lines.length();i++){
-                JSONArray line=lines.getJSONArray(i);
-                for(int j=0;j<line.length()&&points.length()<10000;j++)points.put(line.getJSONArray(j));
-            }
-            if(points.length()==0)return null;
-            double ref=points.getJSONArray(0).getDouble(0);
-            double minX=Double.POSITIVE_INFINITY,maxX=Double.NEGATIVE_INFINITY,minY=Double.POSITIVE_INFINITY,maxY=Double.NEGATIVE_INFINITY;
-            for(int i=0;i<points.length();i++){
-                JSONArray p=points.getJSONArray(i);
-                double lon=p.getDouble(0),lat=p.getDouble(1);
-                if(!actual(lat,lon))continue;
-                double x=(ref+OsmGeometry.wrapLongitude(lon-ref))/360.0;
-                double y=Math.log(Math.tan(Math.PI/4+Math.toRadians(lat)/2))/(2*Math.PI);
-                minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
-            }
-            if(!Double.isFinite(minX)||maxX-minX>.5)return null;
-            double density=frame.getResources().getDisplayMetrics().density;
-            double w=Math.max(80,frame.getWidth()/density-80),h=Math.max(80,frame.getHeight()/density-80);
-            double spanX=maxX-minX,spanY=maxY-minY;
-            double zoom=Math.min(17,Math.min(Math.log(w/(512*Math.max(1e-9,spanX)))/Math.log(2),
-                Math.log(h/(512*Math.max(1e-9,spanY)))/Math.log(2)));
-            double centerX=(minX+maxX)/2,centerY=(minY+maxY)/2;
-            if(tracking&&riders.length()==1){
-                JSONArray live=riders.getJSONArray(0);
-                double rx=(ref+OsmGeometry.wrapLongitude(live.getDouble(0)-ref))/360.0;
-                double ry=Math.log(Math.tan(Math.PI/4+Math.toRadians(live.getDouble(1))/2))/(2*Math.PI);
-                zoom=Math.max(0,zoom-.3);
-                centerX=OsmGeometry.followCenter(minX,maxX,rx,w/(512*Math.pow(2,zoom)));
-                centerY=OsmGeometry.followCenter(minY,maxY,ry,h/(512*Math.pow(2,zoom)));
-            }
-            double lon=OsmGeometry.wrapLongitude(centerX*360);
-            double lat=Math.toDegrees(2*Math.atan(Math.exp(centerY*2*Math.PI))-Math.PI/2);
-            if(!actual(lat,lon)||!Double.isFinite(zoom)||zoom<0)return null;
-            JSONObject camera=new JSONObject().put("center",coordinate(lat,lon)).put("zoom",zoom)
-                .put("bearing",0).put("x",.5).put("y",.5)
-                .put("width",frame.getWidth()).put("height",frame.getHeight());
             if(tracking){
                 ModelBinding binding=kind==0?MODELS.get(owner):null;
                 Object model=kind==0?(binding==null?optionalField(owner,"X0"):binding.data):null;
@@ -1320,6 +1285,7 @@ public final class OsmMapBridge {
                         } else if(visible) {
                             web.setAlpha(1f);
                         }
+                        if(kind==3 && taps.accept(request,result.optInt("tapZoom",0),!lockedLegacy()) && s.selectionGate.begin())announceLegacyMove();
                         if (moving || revision != seenRevision) {
                             s.pending=true;
                             announceLegacyMove();
@@ -1385,6 +1351,9 @@ public final class OsmMapBridge {
                     long now=android.os.SystemClock.uptimeMillis();
                     if(cachedFeatures==null||now-featureTime>=500){
                         cachedFeatures=features();featureTime=now;
+                        String json=cachedFeatures.toString();
+                        if(!json.equals(cachedJson))lastChange=now;
+                        cachedJson=json;
                     }
                     JSONObject c=modelCamera(cachedFeatures);
                     if(c==null && !(kind==0 && MODELS.containsKey(owner))){try{c=camera();}catch(Exception|LinkageError ignored){}}
@@ -1397,10 +1366,11 @@ public final class OsmMapBridge {
                     } else {
                         String cameraJson = c.toString();
                         String featureJson = "";
-                        String next=cachedFeatures.toString();
+                        String next=cachedJson;
                         if(!next.equals(lastFeatures))featureJson=next;
                         String command = "(function(){if(!window.vtsMap)return 0;";
                         if (!cameraJson.equals(lastCamera)) {
+                            lastChange=now;
                             command += "window.vtsMap.camera(" + cameraJson + ");";
 
                         }
@@ -1460,7 +1430,9 @@ public final class OsmMapBridge {
                 if(!label.contentEquals(status.getText()))status.setText(label);
             }
             status.setVisibility(showFailure ? View.VISIBLE : View.GONE);
-            frame.postDelayed(this, legacyState==null?(visible?350:500):180);
+            boolean active=legacyState!=null&&(legacyState.touching||(!directPreview&&legacyState.pending)||legacyState.selectionGate.pending());
+            boolean tracking=cachedFeatures!=null&&cachedFeatures.has("riders");
+            frame.postDelayed(this,OsmGeometry.pollDelay(legacyState!=null,visible,active,tracking,nowTick-lastChange));
         }
         @Override public void onViewAttachedToWindow(View v) {}
         @Override public void onViewDetachedFromWindow(View v) { close(); }

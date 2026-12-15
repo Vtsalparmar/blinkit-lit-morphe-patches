@@ -27,7 +27,7 @@ public final class NativeHistorySync{
     private static Application app;
     private static SharedPreferences watched;
     private static int started;
-    private static long generation,lastStart;
+    private static long generation,lastStart,accountEpoch;
     private static boolean running,installed,foreground,homeResumed;
     private static final String HOME="com.blinkit.home.HomeActivity";
     private static byte[] visibleAccount;
@@ -41,11 +41,18 @@ public final class NativeHistorySync{
     private static Run current;
     private static final Runnable START=()->start(false);
     private static final SharedPreferences.OnSharedPreferenceChangeListener ACCOUNT_LISTENER=(p,k)->{
-        if(k==null||"cell".equals(k))MAIN.post(()->{
-            invalidate(true);
-            if(foreground&&homeResumed&&RuntimePreferences.showDashboard())MAIN.postDelayed(START,1000);
-        });
+        if(k==null||"cell".equals(k)){
+            if(Looper.myLooper()==Looper.getMainLooper())accountChanged();
+            else MAIN.post(NativeHistorySync::accountChanged);
+        }
     };
+    private static void accountChanged(){
+        invalidate(true);
+        notifyUI();
+        if(foreground&&homeResumed&&RuntimePreferences.showDashboard())MAIN.postDelayed(START,1000);
+    }
+    static long accountEpoch(){return accountEpoch;}
+    static Object snapshotIdentity(){return snapshot;}
     private NativeHistorySync(){}
     public static void install(Application a){
         RuntimePreferences.install(a);if(installed)return;installed=true;app=a;
@@ -86,6 +93,7 @@ public final class NativeHistorySync{
     }
     public static void request(){MAIN.post(()->start(true));}
     static void onInsightsOpened(){
+        account(true); // Watch logout even before the first scheduled scan.
         if(foreground&&homeResumed&&RuntimePreferences.showDashboard()&&!running&&snapshot==null){
             MAIN.removeCallbacks(START);MAIN.postDelayed(START,100);
         }
@@ -118,6 +126,8 @@ public final class NativeHistorySync{
     private static void invalidate(boolean erase){
         cancelCurrent();generation++;current=null;running=false;snapshot=null;visibleAccount=null;pages=unknown=0;shapes.clear();lastStart=0;
         MAIN.removeCallbacks(START);
+        accountEpoch++;
+        SpendingHistoryCapture.reset();
         if(erase&&app!=null)IO.execute(()->HistoryCache.clear(app));
         message="Automatic history sync pending";
     }
@@ -152,7 +162,7 @@ public final class NativeHistorySync{
     }
     static String details(){
         if(!RuntimePreferences.showDashboard()||!same(visibleAccount,account(false)))return status();
-        return "Alpha 37 · "+status()+"\nOrder Again cart: "+LocalCartStrip.diagnostic()+"\nCart glow: "+CartPillGlow.diagnostic()+"\nInsights navigation: "+InsightsNavigation.diagnostic()+"\nRequest stage: "+requestStage+"\nNative model: "+modelKind+"\nRoute type: "+pathKind+"\nRequest method: "+methodKind+"\nHTTP status: "+(httpStatus==0?"Unavailable":String.valueOf(httpStatus))+"\nResponse type: "+responseKind+"\nFailure: "+failure+"\nPages received this run: "+pages+"\nUnparsed candidates: "+unknown+
+        return "Blinkit 0.0.5 · "+status()+"\nOrder Again cart: "+LocalCartStrip.diagnostic()+"\nCart glow: "+CartPillGlow.diagnostic()+"\nInsights navigation: "+InsightsNavigation.diagnostic()+"\nRequest stage: "+requestStage+"\nNative model: "+modelKind+"\nRoute type: "+pathKind+"\nRequest method: "+methodKind+"\nHTTP status: "+(httpStatus==0?"Unavailable":String.valueOf(httpStatus))+"\nResponse type: "+responseKind+"\nFailure: "+failure+"\nPages received this run: "+pages+"\nUnparsed candidates: "+unknown+
             "\nCached orders: "+rows().size()+"\nOrders missing year: "+SpendingLedger.missingYears(rows())+"\nYear inference: newest-first sequence, anchored to scan date\nUnresolved order years: "+SpendingLedger.missingYears(SpendingLedger.estimateDates(rows(),snapshotDate()))+"\nSnapshot: "+(snapshot==null?"none":new java.text.SimpleDateFormat("dd MMM, HH:mm",Locale.ENGLISH).format(new Date(snapshot.timestamp)))+
             "\nTotals use delivered order values from available history.\nModel types / redacted field formats:\n"+String.join("\n",shapes);
     }
@@ -160,7 +170,8 @@ public final class NativeHistorySync{
         if(app==null||!foreground||!homeResumed||!RuntimePreferences.showDashboard()||running)return;
         byte[] id=account(true);
         if(id==null){invalidate(true);message="Sign in to sync orders";notifyUI();return;}
-        if(!same(id,visibleAccount)){invalidate(false);visibleAccount=id;}
+        if(visibleAccount!=null&&!same(id,visibleAccount))invalidate(true);
+        visibleAccount=id;
         long now=SystemClock.elapsedRealtime();
         // One fresh pass per foreground opening, coalesce rapid re-entry; explicit retry bypasses cooldown.
         if(!explicit&&lastStart!=0&&now-lastStart<30000)return;
@@ -170,6 +181,8 @@ public final class NativeHistorySync{
             HistoryCache.Saved cached=HistoryCache.read(app,id);
             MAIN.post(()->{
                 if(!valid(run))return;
+                if(cached!=null && HistorySyncPolicy.reuseTail(explicit,cached.pages,cached.unknown,cached.timestamp,System.currentTimeMillis()))
+                    run.baseline=cached;
                 if(snapshot==null&&cached!=null){snapshot=cached;message="Saved orders · refreshing…";notifyUI();}
                 try{
                     Object model=type("com.blinkit.consumerapp.deeplink.modelfetcher.a").getMethod("b",String.class,Map.class,Map.class).invoke(null,ROUTE,null,null);
@@ -193,7 +206,8 @@ public final class NativeHistorySync{
     private static final class Run{
         final long generation;final byte[] account;final HistorySyncPolicy guard=new HistorySyncPolicy();
         final SpendingLedger ledger=new SpendingLedger();final Set<String> ids=new HashSet<>();
-        Object repo;int kind,unknown,pages;boolean scanComplete,legacy;
+        Object repo;int kind,unknown,pages;boolean legacy;
+        HistoryCache.Saved baseline;
         Future<?> task;Runnable timeout;
         volatile String workerStage="Not started";
         Run(long g,byte[] a){generation=g;account=a.clone();}
@@ -275,11 +289,13 @@ public final class NativeHistorySync{
                 try{
                     run.workerStage="Start native runBlocking";
                     Object result=runner.invoke(null,operation);
-                    run.workerStage="Native coroutine returned";
+                    run.workerStage="Parse native response";
+                    if(done.get())return;
+                    SpendingHistoryCapture.ParsedPage parsed=SpendingHistoryCapture.parsePage(result);
                     if(done.compareAndSet(false,true))MAIN.post(()->{
                         MAIN.removeCallbacks(timeout);
                         if(run==current){run.task=null;run.timeout=null;}
-                        if(valid(run))received(run,result);
+                        if(valid(run))received(run,result,parsed);
                         else if(run==current)stop("Sync paused");
                     });
                 }catch(Exception|LinkageError e){
@@ -307,7 +323,7 @@ public final class NativeHistorySync{
         return "Native history request failed · tap sync details";
     }
 
-    private static void received(Run run,Object result){
+    private static void received(Run run,Object result,SpendingHistoryCapture.ParsedPage page){
         if(!valid(run))return;
         try{
             requestStage="Parse native response";
@@ -322,7 +338,6 @@ public final class NativeHistorySync{
                 if(error instanceof Throwable)recordFailure((Throwable)error);
                 stop(failureMessage());return;
             }
-            SpendingHistoryCapture.ParsedPage page=SpendingHistoryCapture.parsePage(result);
             if(page==null){stop("History response unsupported or unsuccessful · "+responseKind);return;}
             if(page.kind!=0&&run.kind!=0&&page.kind!=run.kind){stop("History data format changed during sync");return;}
             if(run.kind==0)run.kind=page.kind;
@@ -330,11 +345,11 @@ public final class NativeHistorySync{
             if(run.ids.size()>HistorySyncPolicy.MAX_ROWS){stop("History row safety limit reached");return;}
             run.ledger.merge(page.rows);run.pages++;run.unknown+=page.unknown;
             pages=run.pages;unknown=run.unknown;shapes.addAll(page.shapes);while(shapes.size()>48)shapes.pollLast();
-            List<SpendingLedger.Row> loaded=run.ledger.delivered();
-            // Keep the last completed scan visible during refresh. For the first
-            // session publish progressive data, never persist incomplete traversal.
-            if(snapshot==null||run.scanComplete==false&&snapshot.timestamp==0){
-                if(!loaded.isEmpty())snapshot=new HistoryCache.Saved(loaded,0,pages,unknown);
+            // Render a first page promptly. Subsequent page progress can
+            // update the status without rebuilding every dashboard card.
+            if(snapshot==null){
+                List<SpendingLedger.Row> first=run.ledger.delivered();
+                if(!first.isEmpty())snapshot=new HistoryCache.Saved(first,0,pages,unknown,run.kind);
             }
             Object next=page.pagination;
             boolean end=next==null;
@@ -342,8 +357,16 @@ public final class NativeHistorySync{
                 Object nextParams=field(next,"nextApiParams"),nextUrl=field(next,"nextUrl");
                 end=nextParams==null&&(nextUrl==null||"".equals(nextUrl));
             }
+            if(!end&&run.baseline!=null&&run.kind!=0&&run.kind==run.baseline.kind&&unknown==0){
+                List<SpendingLedger.Row> merged=run.ledger.refreshedPrefix(run.baseline.rows,HistorySyncPolicy.MAX_ROWS);
+                if(merged!=null){
+                    snapshot=new HistoryCache.Saved(merged,System.currentTimeMillis(),pages,0,run.kind);
+                    requestStage="Matched recent full scan";
+                    stop("Recent orders refreshed · older orders cached");return;
+                }
+            }
             if(end){
-                run.scanComplete=true;
+                List<SpendingLedger.Row> loaded=run.ledger.delivered();
                 if(loaded.isEmpty()){
                     // An unrecognized/empty payload must not overwrite valid previous data
                     // or masquerade as a certified zero lifetime spend.
@@ -351,7 +374,7 @@ public final class NativeHistorySync{
                     requestStage="Native pagination reached end";
                     stop("History scanned · no supported delivered orders");return;
                 }
-                HistoryCache.Saved saved=new HistoryCache.Saved(loaded,System.currentTimeMillis(),pages,unknown);
+                HistoryCache.Saved saved=new HistoryCache.Saved(loaded,System.currentTimeMillis(),pages,unknown,run.kind);
                 snapshot=saved;byte[] id=run.account.clone();
                 // Recheck account and feature before writing; encrypted AAD prevents
                 // cross-account reads even if the account changes during the write.
@@ -359,7 +382,7 @@ public final class NativeHistorySync{
                 requestStage="Native pagination reached end";
                 stop("History scanned · "+loaded.size()+" delivered orders");return;
             }
-            message="Syncing · "+pages+" pages, "+loaded.size()+" orders";notifyUI();
+            message="Syncing · "+pages+" pages";notifyUI();
             Object nextParams=call(next,"f");
             // Native next-page params only; no generated offsets or parallel flood.
             MAIN.postDelayed(()->{if(valid(run))fetch(run,nextParams);},350);

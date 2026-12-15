@@ -79,7 +79,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
         assert p["description"].encode() in dex, p["name"]
     for hook in (b"MapsRecoveryPatchKt",b"LegacyConfirm",b"ModernIdle",b"ModernZoom",b"AddressPageAction"):
         assert hook in dex, hook
-    for entry in (b"OsmMapBridge",b"OsmGeometry",b"SelectionGate",b"modernSelectedCamera",b"samePageTarget",b"recoveryDelay",b"followCenter",b"crystal_rider"):
+    for entry in (b"OsmMapBridge",b"OsmGeometry",b"OsmRouteCamera",b"TapZoomGate",b"SelectionGate",b"modernSelectedCamera",b"samePageTarget",b"recoveryDelay",b"followCenter",b"crystal_rider"):
         assert entry in ext, entry
     assert b"OsmReviewDiagnostics" not in ext and b"OSM REVIEW TRACE" not in ext
     assert b"AddressCoordinateUpdate" not in dex

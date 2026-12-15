@@ -58,7 +58,7 @@ public final class OsmMapBridge {
                 .append(" vis=").append(s.visible?1:0).append(" a=").append(Math.round(s.web.getAlpha()*100))
                 .append(" target=").append(s.legacyState!=null&&s.legacyState.target?1:0)
                 .append(" lock=").append(s.legacyState!=null&&s.lockedLegacy()?1:0)
-                .append(" mode=").append(s.directPreview?"browse":s.directEditor?"fixed-edit":"nested");
+                .append(" mode=").append(s.directPreview?"fixed-review":s.directEditor?"fixed-edit":"nested");
             if(s.kind==3&&s.legacyState!=null)out.append(" edit=").append(s.legacyState.editSurface?1:0).append(" native=").append(s.map!=null?1:0).append(" listener=").append(s.legacyState.modernListener?1:0).append(" disabled=").append(nativeReadOnly(s.legacyState)?1:0).append(" bind=").append(s.legacyState.editBindAttempts);
             if(s.directPreview)out.append(" labels=").append(s.reviewLabels).append(" mapErr=").append(s.reviewErrors).append(" styleErr=").append(s.reviewStyleErrors)
                 .append("\nsource ").append(s.reviewSource).append(" fallback=").append(s.reviewFallback);
@@ -1137,9 +1137,9 @@ public final class OsmMapBridge {
                 // identity, or a sheet resize would recenter a browsed map.
                 JSONObject target=new JSONObject().put("center",coordinate(lat,lon))
                     .put("zoom",OsmGeometry.reviewZoom(s.zoom)).put("bearing",0)
-                    .put("x",.5).put("y",.5).put("preview",true).put("interactive",true);
+                    .put("x",.5).put("y",.5).put("preview",true).put("fixedSelection",true).put("interactive",true);
                 String cameraJson=target.toString();
-                JSONObject fixed=new JSONObject().put("markers",new JSONArray().put(coordinate(lat,lon))).put("lines",new JSONArray());
+                JSONObject fixed=new JSONObject().put("markers",new JSONArray()).put("lines",new JSONArray());
                 String featureJson=fixed.toString();
                 boolean changed=!cameraJson.equals(lastCamera)||!featureJson.equals(lastFeatures);
                 if(changed){visible=false;web.setAlpha(0f);}

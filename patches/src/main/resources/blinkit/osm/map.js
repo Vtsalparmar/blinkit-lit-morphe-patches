@@ -10,7 +10,33 @@
         pin.hidden=!fixedSelection;
         if(fixedSelection){pin.style.left=(c.x*100)+'%';pin.style.top=(c.y*100)+'%';}
     }
+    let riderMarker=null, trackingCamera=null;
+    function validRider(point){
+        return Array.isArray(point)&&point.length===2&&point.every(Number.isFinite)&&
+            Math.abs(point[0])<=180&&Math.abs(point[1])<=85.05112878&&!(point[0]===0&&point[1]===0);
+    }
+    function updateRider(){
+        const point=data.rider;
+        if(!map||preview||independent||!validRider(point)){
+            if(riderMarker){riderMarker.remove();riderMarker=null;}
+            return;
+        }
+        if(!riderMarker){
+            const el=document.createElement('div');
+            el.className='tracking-rider';
+            const fallback=document.createElement('span');
+            fallback.textContent='🛵';fallback.setAttribute('aria-hidden','true');
+            const img=document.createElement('img');
+            img.alt='';img.addEventListener('load',()=>{fallback.hidden=true;});
+            img.addEventListener('error',()=>{img.hidden=true;fallback.hidden=false;});
+            img.src='rider.png';
+            el.appendChild(fallback);el.appendChild(img);
+            riderMarker=new maplibregl.Marker({element:el,anchor:'center',draggable:false});
+            riderMarker.setLngLat(point).addTo(map);
+        }else riderMarker.setLngLat(point);
+    }
     function applyFeatures() {
+        updateRider();
         if (!map || !map.getSource('vts-data')) return;
         const features = [];
         for (const line of data.lines) if (Array.isArray(line) && line.length >= 2) {
@@ -188,8 +214,21 @@
                 map.on('webglcontextlost',function(){fatal=true;hasTiles=false;});
             } catch(e) { fatal=true; }
         } else {
-            try { map.resize(); map.jumpTo(options); } catch(e) { fatal=true; }
+            try {
+                map.resize();
+                if(c.tracking===true&&!independent&&!preview){
+                    const previous=trackingCamera;
+                    const same=previous&&Math.abs(previous.center[0]-options.center[0])<1e-7&&
+                        Math.abs(previous.center[1]-options.center[1])<1e-7&&Math.abs(previous.zoom-options.zoom)<.005;
+                    if(c.follow!==false&&!same){
+                        // Only fresh native tracking bounds may move the camera.
+                        if(previous&&typeof map.easeTo==='function')map.easeTo({...options,duration:450});
+                        else map.jumpTo(options);
+                    }
+                }else map.jumpTo(options);
+            } catch(e) { fatal=true; }
         }
+        trackingCamera=c.tracking===true&&!independent&&!preview?options:null;
     }
     function selection(c) {
         if(fatal) return {fatal:true};

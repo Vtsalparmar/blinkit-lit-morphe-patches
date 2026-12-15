@@ -57,7 +57,8 @@ public final class NativeHistorySync{
             @Override public void onActivityResumed(Activity a){
                 homeResumed=HOME.equals(a.getClass().getName());
                 if(homeResumed&&RuntimePreferences.showDashboard()&&!running){
-                    MAIN.removeCallbacks(START);MAIN.postDelayed(START,800);
+                    // Let the first Home frames render before automatic history network work.
+                    MAIN.removeCallbacks(START);MAIN.postDelayed(START,3500);
                 }else if(!homeResumed){
                     MAIN.removeCallbacks(START);
                     if(running){stop("Sync paused · return to Home to refresh");lastStart=0;}

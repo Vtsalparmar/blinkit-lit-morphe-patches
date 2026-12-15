@@ -182,6 +182,13 @@ public final class OsmMapBridge {
     }
     // Exact parent fragment / binding / model fields from build 280180440.
     // Read only the initial coordinate and interaction policy, never address text.
+    // A response can replace the Java page model without changing its actual
+    // delivery location. Keep the painted camera only when the new page's
+    // genuine coordinate matches. Always refresh the native binding itself.
+    private static boolean samePageTarget(LegacyState s,double lat,double lon){
+        return s.target&&!s.touching&&!s.selectionGate.pending()&&
+            OsmGeometry.sameCoordinate(s.lat,s.lon,lat,lon);
+    }
     public static void bindAddressPage(Object fragment) {
         if(fragment==null)return;
         pageCalls++;reviewStage="page-entry";
@@ -203,7 +210,9 @@ public final class OsmMapBridge {
                     Object api=call(model,"n");
                     double[] explicit=explicitAddress(api);
                     float zoom=(float)number(field(model,"zoomLevel"));
-                    if(old!=null && old!=model){
+                    if(old!=model && s.target && explicit!=null && samePageTarget(s,explicit[0],explicit[1])){
+                        resetEditBinding(s);
+                    }else if(old!=null && old!=model){
                         // A new page model must not inherit another saved pin.
                         s.target=false;s.chosen=false;s.pending=true;s.announced=false;s.serial++;
                         s.markerLat=Double.NaN;s.markerLon=Double.NaN;
@@ -213,8 +222,8 @@ public final class OsmMapBridge {
                         if(active!=null&&!active.closed){active.visible=false;active.web.setAlpha(0f);active.restoreShimmer();active.lastCamera="";active.lastFeatures="";active.sentSerial=-1;}
                     }
                     if(explicit!=null){s.explicitLat=explicit[0];s.explicitLon=explicit[1];}
-                    if(readOnly(s)&&actual(s.markerLat,s.markerLon))setModernTarget(owner,s.markerLat,s.markerLon,zoom);
-                    else if(explicit!=null&&(!s.target||readOnly(s)))setModernTarget(owner,explicit[0],explicit[1],zoom);
+                    if(readOnly(s)&&actual(s.markerLat,s.markerLon)&&!samePageTarget(s,s.markerLat,s.markerLon))setModernTarget(owner,s.markerLat,s.markerLon,zoom);
+                    else if(explicit!=null&&(!s.target||readOnly(s))&&!samePageTarget(s,explicit[0],explicit[1]))setModernTarget(owner,explicit[0],explicit[1],zoom);
                     Log.i(TAG,s.pageReadOnly?"Read-only address page bound":"Interactive address page bound");
                 }
                 schedule(owner,null,3,0);
@@ -239,7 +248,10 @@ public final class OsmMapBridge {
             if(model==null)return;
             LegacyState s=legacy(owner);
             Object old=s.pageModel==null?null:s.pageModel.get();
-            if(s.pageModel!=null&&old!=model){
+            JSONArray incoming=CONFIG_ACTION.equals(type)?marker(optionalField(action,"draggableMarker")):null;
+            if(s.pageModel!=null&&old!=model&&incoming!=null&&samePageTarget(s,incoming.optDouble(1),incoming.optDouble(0))){
+                resetEditBinding(s);
+            }else if(s.pageModel!=null&&old!=model){
                 Session active=s.session==null?null:s.session.get();
                 if(active!=null&&!active.closed)active.close();
                 s.target=false;s.chosen=false;s.pending=true;s.announced=false;
@@ -257,7 +269,7 @@ public final class OsmMapBridge {
                 if(point!=null){
                     markerCalls++;reviewStage="config-marker";
                     s.markerLat=point.getDouble(1);s.markerLon=point.getDouble(0);
-                    if(readOnly(s)||!s.target)setModernTarget(owner,s.markerLat,s.markerLon,zoom);
+                    if(!samePageTarget(s,s.markerLat,s.markerLon)&&(readOnly(s)||!s.target))setModernTarget(owner,s.markerLat,s.markerLon,zoom);
                     Log.i(TAG,"Address config received before native map gate; marker available");
                 }else{
                     double[] explicit=explicitAddress(call(model,"n"));
@@ -302,7 +314,7 @@ public final class OsmMapBridge {
         JSONArray p=marker(markerData);
         if(p!=null){
             s.markerLat=p.optDouble(1);s.markerLon=p.optDouble(0);
-            if(!s.target||readOnly(s))setModernTarget(owner,s.markerLat,s.markerLon,s.target?(float)s.zoom:18f);
+            if((!s.target||readOnly(s))&&!samePageTarget(s,s.markerLat,s.markerLon))setModernTarget(owner,s.markerLat,s.markerLon,s.target?(float)s.zoom:18f);
         }
         schedule(owner,null,3,0);
     }
@@ -397,7 +409,7 @@ public final class OsmMapBridge {
     }
     private static void resetEditBinding(LegacyState s){
         s.configFragment=null;s.configAction=null;s.installedConfig=null;s.editBindAttempts=0;
-        s.interactionKnown=false;s.modernEnabled=true;s.modernListener=false;s.editSurface=false;s.reviewHeadingConfirmed=false;s.nativeUpdates=0;s.nativeMatches=0;s.selectionGate.cancel();
+        s.interactionKnown=false;s.modernEnabled=true;s.modernListener=false;s.editSurface=false;s.reviewHeadingConfirmed=false;s.selectionGate.cancel();
     }
     // The original config runnable installs BOTH setPinMarker and
     // setDragListener only after BMapView.g becomes true. Rebind just those

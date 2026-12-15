@@ -54,6 +54,15 @@ public class OsmGeometryTest {
         check(OsmGeometry.sameCoordinate(23,73,23,73));
         check(!OsmGeometry.sameCoordinate(23,73,23.0001,73));
         check(!OsmGeometry.sameCoordinate(23,73,Double.NaN,73));
-        System.out.println("OSM geometry, review permission and coordinate consistency checks passed");
+        OsmGeometry.SelectionGate gate=new OsmGeometry.SelectionGate();
+        // Initial map load, arbitrary server refreshes and repeated idle polls.
+        for(int i=0;i<20;i++)check(!gate.consume());
+        check(gate.begin());
+        for(int i=0;i<20;i++)check(!gate.begin());
+        check(gate.pending()&&gate.consume());
+        for(int i=0;i<20;i++)check(!gate.consume());
+        check(gate.begin());gate.cancel();check(!gate.consume());
+        check(gate.begin());check(gate.consume());check(!gate.pending());
+        System.out.println("OSM geometry, permission, coordinate and single-update gesture checks passed");
     }
 }

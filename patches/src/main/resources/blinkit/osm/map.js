@@ -228,7 +228,8 @@
                 }else map.jumpTo(options);
             } catch(e) { fatal=true; }
         }
-        trackingCamera=c.tracking===true&&!independent&&!preview?options:null;
+        if(c.tracking===true&&!independent&&!preview){if(c.follow!==false||!trackingCamera)trackingCamera=options;}
+        else trackingCamera=null;
     }
     function selection(c) {
         if(fatal) return {fatal:true};

@@ -40,7 +40,7 @@ public final class OsmReviewDiagnostics {
         app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks(){
             public void onActivityCreated(Activity a,Bundle b){}
             public void onActivityStarted(Activity a){}
-            public void onActivityResumed(Activity a){MAIN.removeCallbacks(TICK);removeAll();active=new WeakReference<>(a);}
+            public void onActivityResumed(Activity a){MAIN.removeCallbacks(TICK);removeAll();active=new WeakReference<>(a);if("com.blinkit.quickdelivery.ui.screens.address.map.views.AddressMapCwActivity".equals(a.getClass().getName()))showFor(a.getWindow().getDecorView());}
             public void onActivityPaused(Activity a){if(active.get()==a){MAIN.removeCallbacks(TICK);removeAll();active.clear();}}
             public void onActivityStopped(Activity a){}
             public void onActivitySaveInstanceState(Activity a,Bundle b){}

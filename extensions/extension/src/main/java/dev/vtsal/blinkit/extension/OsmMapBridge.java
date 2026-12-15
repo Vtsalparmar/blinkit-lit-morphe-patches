@@ -146,7 +146,7 @@ public final class OsmMapBridge {
         boolean target, chosen, dispatching, pending = true, touching, announced;
         boolean modernListener, modernEnabled=true, pageReadOnly;
         boolean interactionKnown, reviewSurface, reviewHeadingConfirmed, editSurface, pagePolicyKnown;
-        int nativeUpdates,nativeMatches;
+        int nativeUpdates,nativeMatches,gestureEpoch;
         WeakReference<Object> configFragment, configAction, installedConfig;
         int editBindAttempts;
         WeakReference<Object> pageModel;
@@ -729,6 +729,7 @@ public final class OsmMapBridge {
 
     private static final class PassiveWebView extends WebView {
         final Session session;
+        float downX,downY;
         PassiveWebView(FrameLayout frame, Session session) { super(frame.getContext()); this.session = session; }
         @Override public boolean dispatchTouchEvent(MotionEvent event) {
             if(session.directPreview && session.visible){
@@ -750,12 +751,20 @@ public final class OsmMapBridge {
             LegacyState s = session.legacyState;
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
-                s.touching = true; s.pending = true;
+                s.touching = true; s.pending = true;s.gestureEpoch++;
+                downX=event.getX();downY=event.getY();
                 if(session.directEditor&&getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
             }
             boolean handled=super.dispatchTouchEvent(event);
+            // Start the genuine native drag action as soon as the user moves
+            // beyond touch slop, rather than waiting for the next JS poll.
+            if(session.directEditor&&s.touching&&(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_POINTER_DOWN)){
+                int slop=android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                if(action==MotionEvent.ACTION_POINTER_DOWN||Math.hypot(event.getX()-downX,event.getY()-downY)>slop)
+                    session.announceLegacyMove();
+            }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL){
-                s.touching = false;
+                s.touching = false;s.gestureEpoch++;
                 if(session.directEditor&&getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);
             }
             return handled;
@@ -1202,7 +1211,7 @@ public final class OsmMapBridge {
             if (!s.target || !legacyAnchor()) { phase="OSM-02"; return; }
             try {
                 String command = "(function(){if(!window.vtsMap)return null;";
-                final int request = s.serial;
+                final int request = s.serial, gesture=s.gestureEpoch;
                 if (sentSerial != request) {
                     s.pending = true;
                     announceLegacyMove();
@@ -1234,6 +1243,9 @@ public final class OsmMapBridge {
                         if(result.optBoolean("fatal")) {reload();return;}
                         if (result.optInt("serial",-1) != request) { phase="OSM-03";sentSerial=-1; return; }
                         sentSerial = request;
+                        // A poll sampled before a new touch/release is stale.
+                        // Never deliver it to the native address update.
+                        if(gesture!=s.gestureEpoch){s.pending=true;return;}
                         boolean ready = result.optBoolean("ready");
                         boolean moving = result.optBoolean("moving") || s.touching;
                         boolean settled = result.optBoolean("settled",ready);

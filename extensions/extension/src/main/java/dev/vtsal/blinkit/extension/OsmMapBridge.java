@@ -147,7 +147,7 @@ public final class OsmMapBridge {
         boolean modernListener, modernEnabled=true, pageReadOnly;
         boolean interactionKnown, reviewSurface, reviewHeadingConfirmed, editSurface, pagePolicyKnown;
         int nativeUpdates,nativeMatches,gestureEpoch;
-        boolean userDrag;
+        final OsmGeometry.SelectionGate selectionGate=new OsmGeometry.SelectionGate();
         WeakReference<Object> configFragment, configAction, installedConfig;
         int editBindAttempts;
         WeakReference<Object> pageModel;
@@ -310,7 +310,7 @@ public final class OsmMapBridge {
         if(owner==null)return;
         LegacyState s=legacy(owner);
         boolean was=s.modernListener;s.modernListener=listener!=null;
-        if(!was&&s.modernListener){s.announced=false;s.pending=true;s.serial++;}
+        if(!was&&s.modernListener){s.pending=true;}
         schedule(owner,null,3,0);
     }
     private static boolean nativeReadOnly(LegacyState s) {
@@ -391,13 +391,13 @@ public final class OsmMapBridge {
         boolean next=OsmGeometry.previewSurface(heading,edit,marker,locked,pin);
         if(next==s.reviewSurface)return false;
         s.reviewSurface=next;
-        s.pending=true;s.chosen=false;s.touching=false;s.announced=false;s.serial++;
+        s.pending=true;s.chosen=false;s.touching=false;s.announced=false;s.selectionGate.cancel();s.serial++;
         reviewStage=next?"review-surface":"interactive-surface";
         return true;
     }
     private static void resetEditBinding(LegacyState s){
         s.configFragment=null;s.configAction=null;s.installedConfig=null;s.editBindAttempts=0;
-        s.interactionKnown=false;s.modernEnabled=true;s.modernListener=false;s.editSurface=false;s.reviewHeadingConfirmed=false;s.nativeUpdates=0;s.nativeMatches=0;s.userDrag=false;
+        s.interactionKnown=false;s.modernEnabled=true;s.modernListener=false;s.editSurface=false;s.reviewHeadingConfirmed=false;s.nativeUpdates=0;s.nativeMatches=0;s.selectionGate.cancel();
     }
     // The original config runnable installs BOTH setPinMarker and
     // setDragListener only after BMapView.g becomes true. Rebind just those
@@ -436,7 +436,8 @@ public final class OsmMapBridge {
             try{pin.invoke(owner,marker);}catch(Exception|LinkageError ignored){}
             if(optionalField(owner,"d")==listener){
                 s.modernListener=true;s.installedConfig=new WeakReference<>(action);
-                s.announced=false;s.pending=true;s.serial++;
+                // A listener replacement is not a camera movement.
+                s.pending=true;
                 reviewStage="edit-listener-bound";
             }
         }catch(Exception|LinkageError ignored){reviewStage="edit-bind-"+ignored.getClass().getSimpleName();}
@@ -752,21 +753,21 @@ public final class OsmMapBridge {
             LegacyState s = session.legacyState;
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
-                s.touching = true; s.pending = true;s.gestureEpoch++;s.userDrag=false;
+                s.touching = true; s.pending = true;s.gestureEpoch++;
                 downX=event.getX();downY=event.getY();
                 if(session.directEditor&&getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
             }
             boolean handled=super.dispatchTouchEvent(event);
             // Start the genuine native drag action as soon as the user moves
             // beyond touch slop, rather than waiting for the next JS poll.
-            if(session.directEditor&&s.touching&&(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_POINTER_DOWN)){
+            if(session.kind==3&&s.touching&&(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_POINTER_DOWN)){
                 int slop=android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
                 if(action==MotionEvent.ACTION_POINTER_DOWN||Math.hypot(event.getX()-downX,event.getY()-downY)>slop)
-                    s.userDrag=true;
+                    {if(s.selectionGate.begin())session.announceLegacyMove();}
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL){
                 s.touching = false;s.gestureEpoch++;
-                if(action==MotionEvent.ACTION_CANCEL)s.userDrag=false;
+                if(action==MotionEvent.ACTION_CANCEL){s.selectionGate.cancel();s.announced=false;}
                 if(session.directEditor&&getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);
             }
             return handled;
@@ -1090,7 +1091,7 @@ public final class OsmMapBridge {
             }
         }
         private void announceLegacyMove() {
-            if(kind==3&&directEditor&&!legacyState.userDrag)return;
+            if(kind==3&&!legacyState.selectionGate.pending())return;
             if (!legacyState.announced) {
                 legacyState.announced = true;
                 legacyCallback(false);
@@ -1217,7 +1218,7 @@ public final class OsmMapBridge {
                 final int request = s.serial, gesture=s.gestureEpoch;
                 if (sentSerial != request) {
                     s.pending = true;
-                    if(kind!=3||!directEditor)announceLegacyMove();
+                    if(kind!=3)announceLegacyMove();
                     JSONObject target = new JSONObject().put("center", coordinate(s.lat,s.lon))
                         .put("zoom", Math.max(2,s.zoom-1)).put("bearing",0)
                         .put("x",pinX).put("y",pinY).put("interactive",!lockedLegacy())
@@ -1270,7 +1271,7 @@ public final class OsmMapBridge {
                         if (!actual(lat,lon) || !Double.isFinite(zoom) || zoom<3 || zoom>24) return;
                         boolean changed = !s.chosen || Math.abs(s.chosenLat-lat)>1e-7 ||
                             Math.abs(OsmGeometry.wrapLongitude(s.chosenLon-lon))>1e-7;
-                        boolean notify = kind==3&&directEditor ? s.userDrag&&changed : changed || seenRevision != revision || s.announced;
+                        boolean notify = kind==3 ? s.selectionGate.pending() : changed || seenRevision != revision || s.announced;
                         s.chosenLat=lat; s.chosenLon=lon; s.chosenZoom=zoom;
                         // A subsequent listener refresh must seed from the
                         // last settled selection, not the first page target.
@@ -1278,10 +1279,11 @@ public final class OsmMapBridge {
                         s.chosen=true; s.pending=false; s.announced=false; seenRevision=revision;
                         phase="OSM-READY";
                         if (notify && !directPreview && !readOnly(s) && !lockedLegacy()) {
-                            // Consume the gesture BEFORE native callbacks can rebind the page.
-                            s.userDrag=false;
-                            legacyCallback(true);
-                        } else if(kind==3&&directEditor&&!s.touching) s.userDrag=false;
+                            // Consume before the stock callback; server response/rebind
+                            // cannot arm another update. Even a drag returning to
+                            // its starting point finishes the native loading state.
+                            if(kind!=3||s.selectionGate.consume())legacyCallback(true);
+                        }
                     } catch (Exception ignored) { phase="OSM-03"; sentSerial=-1; }
                 });
             } catch (Exception | LinkageError ignored) { pending=false; phase="OSM-02"; }
@@ -1401,6 +1403,7 @@ public final class OsmMapBridge {
                 }
                 legacyState.session = null;
                 legacyState.touching = false;
+                legacyState.selectionGate.cancel();
                 legacyState.chosen = false;
                 legacyState.pending = true;
             }

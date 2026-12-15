@@ -124,3 +124,15 @@ After ten seconds without visible tiles, the attached map may display a small no
 4. Navigate away and back; check memory, crash logs and rendering with slow/no connection. If still blank, capture redacted VtsalOsmMap and Google Maps Android API logcat. Never share exact addresses, coordinates, order IDs, API keys or full unredacted logs.
 
 No stable release or issue closure until device tests pass.
+
+## 0.0.5 release candidate
+
+The device-tested Build 23 remains available unchanged on fix/openstreetmap. The release candidate integrates current main documentation and keeps the 14 existing patch implementations unchanged, aside from the displayed release version. The protected address selection methods are checked against Build 23 by the new source-scope test.
+
+- Hidden maps no longer poll WebView or scan the hierarchy. Visible tracking polls at a reduced cadence; active address selection keeps its original timing.
+- Automatic tile retries use bounded exponential delays (25–200 seconds). A painted map remains visible through partial loading failures. An explicit retry is offered for stalled maps; an interrupted, uncommitted gesture is discarded on manual retry and must be selected again. Native validation is not bypassed.
+- Tracking fits genuine route points and typed rider markers with a bounded live camera offset. Conflicting typed positions are not assigned arbitrary recency or identity. Native recenter policy remains in use.
+- Temporary OSM trace UI, observation hook and unused manifest experiment are removed. Local label fallback and attribution remain. Regional data coverage cannot be guaranteed.
+- A single release workflow builds and checks all 15 patches, stages the Android-ready MPP before metadata generation, and uploads the verified MPP and generated release metadata. Main-only manual approval is required for publication. The existing public v0.0.4 asset and source metadata are not replaced by this candidate.
+
+Before publication, repeat the on-device saved-address and live-tracking checks (including expand/collapse and poor network), then verify launch performance and the rest of the patches. Mock and numerical tests do not substitute for actual Android or server-side validation.

@@ -1,25 +1,23 @@
-name: Release
-
+name: Verified release candidate
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
-
+    branches: [main, release/0.0.5-candidate]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish 0.0.5 only after device validation
+        type: boolean
+        default: false
 concurrency:
-  group: blinkit-release
+  group: blinkit-release-${{ github.ref }}
   cancel-in-progress: false
-
+permissions:
+  contents: read
+  packages: read
 jobs:
-  release:
-    if: github.ref_name == 'main'
-    permissions:
-      contents: write
-      packages: read
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,8 +26,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Verify frozen release source
-        run: python3 tests/verify_release_descriptions.py
+      - name: Verify device-tested address and unrelated patch scope
+        run: python3 tests/verify_0_0_5_scope.py
+      - name: Test OSM geometry and JavaScript syntax
+        run: |
+          mkdir -p /tmp/osm-test
+          javac -d /tmp/osm-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/OsmGeometry.java tests/OsmGeometryTest.java
+          java -cp /tmp/osm-test OsmGeometryTest
+          node --check patches/src/main/resources/blinkit/osm/map.js
+          node tests/osm-camera.test.js
+      - name: Bundle pinned MapLibre assets
+        run: bash scripts/prepare-osm-assets.sh
+      - name: Verify bundled map coordinate accuracy
+        run: node tests/osm-coordinate-accuracy.test.js
       - name: Test scoped order history hint policy
         run: |
           mkdir -p /tmp/blinkit-hint-test
@@ -81,7 +90,7 @@ jobs:
         run: python3 tests/verify_insights_integration.py
       - name: Verify cart glow drawing scope
         run: python3 tests/verify_cart_glow.py
-      - name: Build Blinkit 0.0.4 test bundle
+      - name: Build Blinkit 0.0.5 test bundle
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./gradlew :patches:buildAndroid --no-daemon
@@ -90,75 +99,56 @@ jobs:
       - name: Preserve Android-ready bundle before metadata generation
         run: |
           mkdir -p release-staging
-          cp patches/build/libs/patches-0.0.4.mpp release-staging/patches-0.0.4.mpp
-          python3 tests/verify_android_bundle.py release-staging/patches-0.0.4.mpp 0.0.4
+          cp patches/build/libs/patches-0.0.5.mpp release-staging/patches-0.0.5.mpp
+          python3 tests/verify_android_bundle.py release-staging/patches-0.0.5.mpp 0.0.5
       - name: Generate patch compatibility metadata
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./gradlew :patches:generatePatchesList --no-daemon
-      - name: Verify supported target in generated metadata
-        run: python3 tests/verify_0_0_4_candidate.py release-staging/patches-0.0.4.mpp
+      - name: Verify exact 15-patch release metadata
+        run: python3 tests/verify_0_0_5_candidate.py release-staging/patches-0.0.5.mpp
       - name: Verify staged Android bundle after metadata generation
-        run: python3 tests/verify_android_bundle.py release-staging/patches-0.0.4.mpp 0.0.4
-      - name: Verify final release descriptions and compatibility
+        run: python3 tests/verify_android_bundle.py release-staging/patches-0.0.5.mpp 0.0.5
+      - name: Generate release documentation and checksums
         run: |
-          python3 tests/verify_compatibility.py
-          python3 tests/verify_release_descriptions.py release-staging/patches-0.0.4.mpp
           python3 .github/scripts/generate_patches_readme.py "$GITHUB_REPOSITORY" main patches-list.json README.md
-      - name: Upload verified release candidate
+          mkdir -p release-metadata
+          cp patches-list.json PATCHES.md README.md release-metadata/
+          (cd release-staging && sha256sum patches-0.0.5.mpp) > release-metadata/SHA256SUMS
+      - name: Upload verified MPP
         uses: actions/upload-artifact@v4
         with:
-          name: blinkit-0.0.4-release-mpp
-          path: release-staging/patches-0.0.4.mpp
+          name: blinkit-0.0.5-candidate-mpp
+          path: release-staging/patches-0.0.5.mpp
           if-no-files-found: error
           retention-days: 14
-      - name: Publish verified 0.0.4 release
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag=v0.0.4
-          filename=patches-0.0.4.mpp
-          staged="release-staging/$filename"
-          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$filename"
-          mkdir -p "$RUNNER_TEMP/release-check"
-          if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
-            digest="$(sha256sum "$staged" | cut -d' ' -f1)"
-            cp docs/releases/0.0.4.md "$RUNNER_TEMP/release-notes.md"
-            printf '\n**Bundle SHA-256:** `%s`\n' "$digest" >> "$RUNNER_TEMP/release-notes.md"
-            gh release create "$tag" "$staged" --target "$GITHUB_SHA" --title "Blinkit 0.0.4" --notes-file "$RUNNER_TEMP/release-notes.md" --draft
-          fi
-          # Never overwrite an existing release asset. Verify the recorded digest instead.
-          git fetch origin "refs/tags/$tag:refs/tags/$tag" || test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
-          if git rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null; then
-            git diff --exit-code "refs/tags/$tag^{commit}" "$GITHUB_SHA" -- patches extensions gradle gradle.properties build.gradle.kts settings.gradle.kts gradlew gradlew.bat
-          fi
-          gh release view "$tag" --json body,assets,isDraft,tagName > "$RUNNER_TEMP/release-info.json"
-          digest="$(python3 -c 'import json,re,sys; d=json.load(open(sys.argv[1])); assert d["tagName"]=="v0.0.4"; a=d["assets"]; assert len(a)==1 and a[0]["name"]=="patches-0.0.4.mpp"; h=re.search(r"Bundle SHA-256:.*?([0-9a-f]{64})",d["body"]).group(1); assert a[0]["digest"]=="sha256:"+h; print(h)' "$RUNNER_TEMP/release-info.json")"
-          gh release download "$tag" --pattern "$filename" --dir "$RUNNER_TEMP/release-check"
-          echo "$digest  $RUNNER_TEMP/release-check/$filename" | sha256sum -c -
-          python3 tests/verify_android_bundle.py "$RUNNER_TEMP/release-check/$filename" 0.0.4
-          python3 tests/verify_0_0_4_candidate.py "$RUNNER_TEMP/release-check/$filename"
-          python3 tests/verify_release_descriptions.py "$RUNNER_TEMP/release-check/$filename"
-          if jq -e '.isDraft' "$RUNNER_TEMP/release-info.json" >/dev/null; then
-            gh release edit "$tag" --draft=false --prerelease=false --latest
-          fi
-          curl --fail --location --retry 3 --silent --show-error "$url" -o "$RUNNER_TEMP/public-$filename"
-          echo "$digest  $RUNNER_TEMP/public-$filename" | sha256sum -c -
-          gh release view "$tag" --json name,tagName,isDraft,isPrerelease,assets,url,publishedAt > "$RUNNER_TEMP/published.json"
-          jq -e '.name=="Blinkit 0.0.4" and .tagName=="v0.0.4" and (.isDraft|not) and (.isPrerelease|not)' "$RUNNER_TEMP/published.json"
-          python3 - "$RUNNER_TEMP/published.json" <<'PY'
-          import json,sys
-          from pathlib import Path
-          release=json.load(open(sys.argv[1]))
-          metadata={"created_at":release["publishedAt"].removesuffix("Z"),"description":Path("docs/releases/0.0.4.md").read_text(),"download_url":release["assets"][0]["url"],"signature_download_url":"","version":"0.0.4"}
-          Path("patches-bundle.json").write_text(json.dumps(metadata,indent=2)+"\n")
-          PY
-          jq -e '.version=="0.0.4" and (.download_url|endswith("/v0.0.4/patches-0.0.4.mpp"))' patches-bundle.json
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add patches-list.json patches-bundle.json PATCHES.md README.md
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: publish Blinkit 0.0.4 source metadata [skip ci]"
-            git push origin HEAD:main
-          fi
-          cat "$RUNNER_TEMP/published.json"
+      - name: Upload generated metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: blinkit-0.0.5-candidate-metadata
+          path: release-metadata/
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: blinkit-0.0.5-candidate-mpp
+          path: release-staging
+      - uses: actions/download-artifact@v4
+        with:
+          name: blinkit-0.0.5-candidate-metadata
+          path: release-metadata
+      - name: Publish immutable verified bundle and source index
+        run: bash scripts/publish-0.0.5.sh

@@ -3,26 +3,14 @@
     'use strict';
     let map = null, data = {markers:[],lines:[]}, hasTiles = false, fatal = false;
     let independent=false, serial=-1, revision=0, lastLayout='', layoutOnly=false, preview=false, fixedSelection=false;
-    let reviewHome=null, reviewPin=null, reviewSize='', lastBrowse=0, labelCount=-1, assetErrors=0, sourceCounts={roads:0,places:0,pois:0,house:0,other:0}, styleErrors=0, fallbackCount=0;
+    let reviewHome=null, reviewSize='', lastBrowse=0, labelCount=-1, assetErrors=0, sourceCounts={roads:0,places:0,pois:0,house:0,other:0}, styleErrors=0, fallbackCount=0;
     function placeSelectionPin(c){
         const pin=document.getElementById('selection-pin');
         if(!pin)return;
         pin.hidden=!fixedSelection;
         if(fixedSelection){pin.style.left=(c.x*100)+'%';pin.style.top=(c.y*100)+'%';}
     }
-    function applyReviewMarker() {
-        if(fixedSelection&&reviewPin){reviewPin.remove();reviewPin=null;}
-        if(!preview||!map)return;
-        const point=data.markers[0];
-        if(!Array.isArray(point)||point.length!==2){
-            if(reviewPin){reviewPin.remove();reviewPin=null;}
-            return;
-        }
-        if(!reviewPin)reviewPin=new maplibregl.Marker({color:'#e9ab00',draggable:false});
-        reviewPin.setLngLat(point).addTo(map);
-    }
     function applyFeatures() {
-        applyReviewMarker();
         if (!map || !map.getSource('vts-data')) return;
         const features = [];
         for (const line of data.lines) if (Array.isArray(line) && line.length >= 2) {
@@ -150,13 +138,16 @@
     function camera(c) {
         if (fatal || !Array.isArray(c.center) || !Number.isFinite(c.zoom)) return;
         preview=c.preview===true;
-        fixedSelection=!preview&&c.fixedSelection===true&&Number.isInteger(c.serial);
+        // Review and selection both use a screen-space overlay, never a map marker.
+        fixedSelection=preview||(c.fixedSelection===true&&Number.isInteger(c.serial));
         placeSelectionPin(c);
         placeAttribution(c);
         const options={center:c.center,zoom:Math.max(0,Math.min(24,c.zoom)),bearing:c.bearing,pitch:0,padding:padding(c)};
         if(preview)reviewHome={center:c.center.slice(),zoom:options.zoom};
         const controls=document.getElementById('review-controls');
         if(controls)controls.hidden=!preview;
+        const notice=document.getElementById('review-browse-note');
+        if(notice)notice.hidden=!preview;
         independent = Number.isInteger(c.serial);
         if (independent) serial=c.serial;
         if (!map) {

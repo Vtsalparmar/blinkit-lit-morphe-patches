@@ -120,7 +120,7 @@ jobs:
               ext = z.read("extensions/extension.mpe")
               assert b"attachLegacy" in ext and b"observeLegacy" in ext
               assert b"OSM-04" in ext
-              for entry in (b"observeView", b"modelCamera", b"restart", b"reload", b"settled", b"bindMapData", b"bindMapSnippet", b"observeCrystal", b"rebindLegacy", b"modernMove", b"modernPin", b"modernListener", b"modernInteraction", b"modernCameraForMap", b"suppressModernIdle", b"bindAddressPage", b"updateShimmer", b"restoreShimmer", b"directPreview", b"explicitAddress", b"explicitCoordinate", b"OSM-05", b"captureAddressAction", b"OsmReviewDiagnostics", b"reviewTrace", b"OSM REVIEW TRACE 20", b"previewSurface", b"refreshPreviewMode", b"runPreview", b"OSM-READY", b"reviewZoom", b"reviewStats", b"resizePreview", b"reviewSource", b"prepareModernEdit", b"resetEditBinding", b"modernSelectedCamera", b"modernSelectedZoom", b"directEditor", b"fixed-review", b"review-select", b"observeNativeAddressUpdate", b"sameCoordinate", b"gestureEpoch"):
+              for entry in (b"observeView", b"modelCamera", b"restart", b"reload", b"settled", b"bindMapData", b"bindMapSnippet", b"observeCrystal", b"rebindLegacy", b"modernMove", b"modernPin", b"modernListener", b"modernInteraction", b"modernCameraForMap", b"suppressModernIdle", b"bindAddressPage", b"updateShimmer", b"restoreShimmer", b"directPreview", b"explicitAddress", b"explicitCoordinate", b"OSM-05", b"captureAddressAction", b"OsmReviewDiagnostics", b"reviewTrace", b"OSM REVIEW TRACE 21", b"previewSurface", b"refreshPreviewMode", b"runPreview", b"OSM-READY", b"reviewZoom", b"reviewStats", b"resizePreview", b"reviewSource", b"prepareModernEdit", b"resetEditBinding", b"modernSelectedCamera", b"modernSelectedZoom", b"directEditor", b"fixed-review", b"review-select", b"observeNativeAddressUpdate", b"sameCoordinate", b"gestureEpoch"):
                   assert entry in ext, entry
               for entry in (b"legacyMove", b"legacyCamera", b"suppressLegacyIdle", b"allowLegacyConfirm"):
                   assert entry in ext, entry
@@ -134,7 +134,7 @@ jobs:
       - name: Upload test bundle
         uses: actions/upload-artifact@v4
         with:
-          name: blinkit-openstreetmap-coordinate-sync-mpp
+          name: blinkit-openstreetmap-stable-selection-mpp
           path: release-staging/patches-0.0.4.mpp
           if-no-files-found: error
           retention-days: 14

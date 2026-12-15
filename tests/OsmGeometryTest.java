@@ -45,6 +45,15 @@ public class OsmGeometryTest {
         check(OsmGeometry.reviewZoom(16)==15);
         check(OsmGeometry.reviewZoom(10)==14.5);
         check(OsmGeometry.reviewZoom(Double.NaN)==16);
-        System.out.println("OSM geometry, coordinate, review mode and zoom checks passed");
+        check(OsmGeometry.reviewCanSelect(true,true,false,true,true));
+        check(!OsmGeometry.reviewCanSelect(true,true,true,true,true));
+        check(!OsmGeometry.reviewCanSelect(true,false,false,true,true));
+        check(!OsmGeometry.reviewCanSelect(true,true,false,true,false));
+        check(!OsmGeometry.reviewCanSelect(true,true,false,false,true));
+        check(!OsmGeometry.reviewCanSelect(false,true,false,true,true));
+        check(OsmGeometry.sameCoordinate(23,73,23,73));
+        check(!OsmGeometry.sameCoordinate(23,73,23.0001,73));
+        check(!OsmGeometry.sameCoordinate(23,73,Double.NaN,73));
+        System.out.println("OSM geometry, review permission and coordinate consistency checks passed");
     }
 }

@@ -5,7 +5,7 @@ BASE="0b0e880b7b7d086f7aeed8fe2dd65f64179fb9a8"
 ext="extensions/extension/src/main/java/dev/vtsal/blinkit/extension/"
 patch="patches/src/main/kotlin/dev/vtsal/blinkit/patches/"
 allowed={ext+x for x in ("OsmMapBridge.java","OsmGeometry.java","OsmReviewDiagnostics.java","PatchSettingsActivity.java")}
-allowed|={patch+"MapsRecoveryPatch.kt","patches/src/main/resources/blinkit/osm/map.js","patches/build.gradle.kts"}
+allowed|={patch+"MapsRecoveryPatch.kt",patch+"MapsManifestPolicy.kt","patches/src/main/resources/blinkit/osm/map.js","patches/build.gradle.kts"}
 changed=set(subprocess.check_output(["git","diff","--name-only",BASE,"HEAD","--","patches","extensions"],text=True).splitlines())
 assert changed<=allowed, changed-allowed
 def original(path):

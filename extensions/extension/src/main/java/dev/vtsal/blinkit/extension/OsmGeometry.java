@@ -30,6 +30,12 @@ public final class OsmGeometry {
     public static boolean previewSurface(boolean reviewHeading,boolean editHeading,boolean configMarker,boolean nativeLocked,boolean pinAnchor) {
         return reviewHeading||(!editHeading&&configMarker&&nativeLocked&&!pinAnchor);
     }
+    public static boolean reviewCanSelect(boolean heading,boolean policyKnown,boolean nativeDisabled,boolean marker,boolean config) {
+        return heading&&policyKnown&&!nativeDisabled&&marker&&config;
+    }
+    public static boolean sameCoordinate(double lat,double lon,double otherLat,double otherLon) {
+        return valid(lat,lon)&&valid(otherLat,otherLon)&&Math.abs(lat-otherLat)<1e-7&&Math.abs(wrapLongitude(lon-otherLon))<1e-7;
+    }
     public static boolean valid(double lat, double lon) {
         return Double.isFinite(lat) && Double.isFinite(lon) &&
             lat >= -85.05112878 && lat <= 85.05112878 && lon >= -180 && lon <= 180;

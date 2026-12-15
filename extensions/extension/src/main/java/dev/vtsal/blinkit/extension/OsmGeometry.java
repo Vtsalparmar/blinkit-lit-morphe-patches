@@ -45,6 +45,16 @@ public final class OsmGeometry {
     public static boolean sameCoordinate(double lat,double lon,double otherLat,double otherLon) {
         return valid(lat,lon)&&valid(otherLat,otherLon)&&Math.abs(lat-otherLat)<1e-7&&Math.abs(wrapLongitude(lon-otherLon))<1e-7;
     }
+    // Follow a live point only within the margin that keeps the entire route visible.
+    public static double followCenter(double min,double max,double point,double span){
+        double mid=(min+max)/2;
+        if(!Double.isFinite(point)||!Double.isFinite(span)||span<=max-min)return mid;
+        double desired=mid+(point-mid)*.25;
+        return Math.max(max-span/2,Math.min(min+span/2,desired));
+    }
+    public static long recoveryDelay(int attempts){
+        return 25000L * (1L << Math.max(0,Math.min(3,attempts-1)));
+    }
     public static boolean valid(double lat, double lon) {
         return Double.isFinite(lat) && Double.isFinite(lon) &&
             lat >= -85.05112878 && lat <= 85.05112878 && lon >= -180 && lon <= 180;

@@ -627,7 +627,6 @@ public final class OsmMapBridge {
                 }
                 watch(frame,owner,current,kind);
                 if (!frame.isAttachedToWindow()) return;
-                if(kind>=2)OsmReviewDiagnostics.showFor(frame);
                 if (frame.getWidth() == 0 || frame.getHeight() == 0) {
                     if (attempt < 40) schedule(owner, map, kind, attempt + 1);
                     else Log.w(TAG, "Native map container unavailable");
@@ -825,7 +824,7 @@ public final class OsmMapBridge {
         String reviewSource="-";
         boolean closed, loaded, pending, warned, visible;
         int reloads, evaluation;
-        long pendingSince, lastHealthy=android.os.SystemClock.uptimeMillis(), lastModeCheck;
+        long pendingSince, lastHealthy=android.os.SystemClock.uptimeMillis(), lastModeCheck, nextReload, healthySince;
         boolean recovering;
         View hiddenShimmer;
         int originalShimmerVisibility;
@@ -971,8 +970,12 @@ public final class OsmMapBridge {
             if(frame.isAttachedToWindow()) MAIN.postDelayed(()->schedule(owner,map,kind,0),500);
         }
         void reload() {
-            if(closed || recovering || reloads>=2) return;
-            reloads++;recovering=true;loaded=false;pending=false;evaluation++;
+            long now=android.os.SystemClock.uptimeMillis();
+            if(closed||recovering||!frame.isShown()||frame.getWindowVisibility()!=View.VISIBLE||now<nextReload)return;
+            // Never reset an in-flight address selection just to retry tiles.
+            if(legacyState!=null&&(legacyState.touching||legacyState.selectionGate.pending()))return;
+            reloads++;nextReload=now+OsmGeometry.recoveryDelay(reloads);healthySince=0;
+            recovering=true;loaded=false;pending=false;evaluation++;
             sentSerial=-1;seenRevision=-1;lastCamera="";lastFeatures="";
             if(legacyState!=null){
                 if(legacyState.chosen && !legacyState.pending){legacyState.lat=legacyState.chosenLat;legacyState.lon=legacyState.chosenLon;legacyState.zoom=legacyState.chosenZoom;}
@@ -1048,14 +1051,12 @@ public final class OsmMapBridge {
             JSONArray markers=features.optJSONArray("markers"),lines=features.optJSONArray("lines");
             if(markers==null || lines==null)return null;
             JSONArray points=new JSONArray();
-            JSONArray rider=features.optJSONArray("rider");
-            boolean tracking=rider!=null&&rider.length()==2;
+            JSONArray riders=features.optJSONArray("riders");
+            boolean tracking=riders!=null&&riders.length()>0;
             for(int i=0;i<markers.length();i++)points.put(markers.getJSONArray(i));
-            if(tracking)points.put(rider);
-            // Fit current live endpoints instead of repeatedly fitting an old
-            // route whose bounds may never change as the rider moves.
-            // Keep the full original route drawn; only its framing changes.
-            for(int i=0;!tracking&&i<lines.length();i++){
+            if(tracking)for(int i=0;i<riders.length();i++)points.put(riders.getJSONArray(i));
+            // Fit the genuine route as well as live markers so bends are not clipped.
+            for(int i=0;i<lines.length();i++){
                 JSONArray line=lines.getJSONArray(i);
                 for(int j=0;j<line.length()&&points.length()<10000;j++)points.put(line.getJSONArray(j));
             }
@@ -1076,8 +1077,17 @@ public final class OsmMapBridge {
             double spanX=maxX-minX,spanY=maxY-minY;
             double zoom=Math.min(17,Math.min(Math.log(w/(512*Math.max(1e-9,spanX)))/Math.log(2),
                 Math.log(h/(512*Math.max(1e-9,spanY)))/Math.log(2)));
-            double lon=OsmGeometry.wrapLongitude((minX+maxX)*180);
-            double lat=Math.toDegrees(2*Math.atan(Math.exp((minY+maxY)*Math.PI))-Math.PI/2);
+            double centerX=(minX+maxX)/2,centerY=(minY+maxY)/2;
+            if(tracking&&riders.length()==1){
+                JSONArray live=riders.getJSONArray(0);
+                double rx=(ref+OsmGeometry.wrapLongitude(live.getDouble(0)-ref))/360.0;
+                double ry=Math.log(Math.tan(Math.PI/4+Math.toRadians(live.getDouble(1))/2))/(2*Math.PI);
+                zoom=Math.max(0,zoom-.3);
+                centerX=OsmGeometry.followCenter(minX,maxX,rx,w/(512*Math.pow(2,zoom)));
+                centerY=OsmGeometry.followCenter(minY,maxY,ry,h/(512*Math.pow(2,zoom)));
+            }
+            double lon=OsmGeometry.wrapLongitude(centerX*360);
+            double lat=Math.toDegrees(2*Math.atan(Math.exp(centerY*2*Math.PI))-Math.PI/2);
             if(!actual(lat,lon)||!Double.isFinite(zoom)||zoom<0)return null;
             JSONObject camera=new JSONObject().put("center",coordinate(lat,lon)).put("zoom",zoom)
                 .put("bearing",0).put("x",.5).put("y",.5)
@@ -1138,10 +1148,8 @@ public final class OsmMapBridge {
                 }
             }
             JSONObject result=new JSONObject();
-            // Conflicting rider models are ambiguous: keep ordinary markers
-            // rather than selecting an arbitrary delivery person's position.
-            if(riders.length()==1)result.put("rider",riders.getJSONArray(0));
-            else for(int i=0;i<riders.length();i++)append(markers,riders.getJSONArray(i));
+            // Only genuine typed rider samples can receive a rider icon.
+            if(riders.length()>0)result.put("riders",riders);
             return result.put("markers",markers).put("lines",lines);
         }
 
@@ -1371,6 +1379,10 @@ public final class OsmMapBridge {
             if (closed) return;
             if (!frame.isAttachedToWindow()) { close(); return; }
             if(web.getParent()!=frame){restart();return;}
+            if(!frame.isShown()||frame.getWindowVisibility()!=View.VISIBLE){
+                // Keep lifecycle cleanup and the selected address state intact.
+                frame.postDelayed(this,1000);return;
+            }
             long nowTick=android.os.SystemClock.uptimeMillis();
             if(kind==3&&frame.isShown()&&nowTick-lastModeCheck>=900){
                 lastModeCheck=nowTick;
@@ -1386,7 +1398,13 @@ public final class OsmMapBridge {
                 }
             }
             if(pending && nowTick-pendingSince>5000){pending=false;evaluation++;sentSerial=-1;if(!directPreview||!visible)lastCamera="";}
-            if(frame.isShown() && !pending && nowTick-lastHealthy>25000 && (legacyState==null || !legacyState.touching)) reload();
+            // Retain a usable painted map during partial tile outages.
+            // Fatal renderer errors still request recovery through reload().
+            if(!visible && !pending && nowTick-lastHealthy>25000)reload();
+            if(visible&&nowTick-lastHealthy<2000){
+                if(healthySince==0)healthySince=nowTick;
+                if(nowTick-healthySince>=60000){reloads=0;nextReload=0;}
+            }else healthySince=0;
             if (loaded && !pending && frame.isShown() && frame.getWidth() > 0 && frame.getHeight() > 0
                     && frame.getWindowVisibility() == View.VISIBLE) {
                 if(directPreview)runPreview();
@@ -1462,9 +1480,9 @@ public final class OsmMapBridge {
             // Visible, non-sensitive test diagnostic only after a prolonged failure.
             boolean showFailure = !visible && frame.isShown() &&
                 android.os.SystemClock.uptimeMillis() - started >= 10000;
-            status.setText("Map unavailable · " + (directPreview?"Review · ":directEditor?"Edit · ":"") + phase);
+            status.setText("Map unavailable. Check your connection.");
             status.setVisibility(showFailure ? View.VISIBLE : View.GONE);
-            frame.postDelayed(this, 180);
+            frame.postDelayed(this, legacyState==null&&visible?350:180);
         }
         @Override public void onViewAttachedToWindow(View v) {}
         @Override public void onViewDetachedFromWindow(View v) { close(); }

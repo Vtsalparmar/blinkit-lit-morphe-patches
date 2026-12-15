@@ -21,6 +21,8 @@
 
 <img src=".github/assets/feature-control.svg" width="840" alt="Personalization, theme, icons, comfort and selected privacy controls">
 
+**Restored maps** · Delivery tracking, rider icon and address selection
+
 <sub>Illustrative feature artwork · [Explore all patches](PATCHES.md)</sub>
 
 </div>
@@ -54,6 +56,8 @@
 Use the supported build (280180440). [Compatibility & installation notes](docs/user-guide.md#compatibility).
 
 ## Patches
+
+The v0.0.5 release candidate adds **Fix maps** (15 patches total). The public source remains v0.0.4 until publication.
 
 [**Explore the complete patch collection →**](PATCHES.md)
 

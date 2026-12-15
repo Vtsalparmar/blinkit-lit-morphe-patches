@@ -10,30 +10,28 @@
         pin.hidden=!fixedSelection;
         if(fixedSelection){pin.style.left=(c.x*100)+'%';pin.style.top=(c.y*100)+'%';}
     }
-    let riderMarker=null, trackingCamera=null;
+    let riderMarkers=[], trackingCamera=null;
     function validRider(point){
         return Array.isArray(point)&&point.length===2&&point.every(Number.isFinite)&&
             Math.abs(point[0])<=180&&Math.abs(point[1])<=85.05112878&&!(point[0]===0&&point[1]===0);
     }
     function updateRider(){
-        const point=data.rider;
-        if(!map||preview||independent||!validRider(point)){
-            if(riderMarker){riderMarker.remove();riderMarker=null;}
-            return;
+        const points=!map||preview||independent?[]:(Array.isArray(data.riders)?data.riders:[data.rider]).filter(validRider);
+        while(riderMarkers.length>points.length)riderMarkers.pop().remove();
+        for(let i=0;i<points.length;i++){
+            if(!riderMarkers[i]){
+                const el=document.createElement('div');
+                el.className='tracking-rider';
+                const fallback=document.createElement('span');
+                fallback.textContent='🛵';fallback.setAttribute('aria-hidden','true');
+                const img=document.createElement('img');
+                img.alt='';img.addEventListener('load',()=>{fallback.hidden=true;});
+                img.addEventListener('error',()=>{img.hidden=true;fallback.hidden=false;});
+                img.src='rider.png';el.appendChild(fallback);el.appendChild(img);
+                riderMarkers[i]=new maplibregl.Marker({element:el,anchor:'center',draggable:false});
+                riderMarkers[i].setLngLat(points[i]).addTo(map);
+            }else riderMarkers[i].setLngLat(points[i]);
         }
-        if(!riderMarker){
-            const el=document.createElement('div');
-            el.className='tracking-rider';
-            const fallback=document.createElement('span');
-            fallback.textContent='🛵';fallback.setAttribute('aria-hidden','true');
-            const img=document.createElement('img');
-            img.alt='';img.addEventListener('load',()=>{fallback.hidden=true;});
-            img.addEventListener('error',()=>{img.hidden=true;fallback.hidden=false;});
-            img.src='rider.png';
-            el.appendChild(fallback);el.appendChild(img);
-            riderMarker=new maplibregl.Marker({element:el,anchor:'center',draggable:false});
-            riderMarker.setLngLat(point).addTo(map);
-        }else riderMarker.setLngLat(point);
     }
     function applyFeatures() {
         updateRider();

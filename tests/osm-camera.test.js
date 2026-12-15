@@ -27,6 +27,7 @@ class MockMap {
     project(coords){return {x:coords[0],y:coords[1]};}
     resize(){this.resizeCount=(this.resizeCount||0)+1;}
     jumpTo(c){if(c.center)this.center=c.center;if(c.zoom!==undefined)this.zoom=c.zoom;this.callbacks.moveend?.();}
+    easeTo(c){this.easeCount=(this.easeCount||0)+1;this.jumpTo(c);}
     getCenter(){return this.center;}
     getZoom(){return this.zoom;}
     unproject(){return {lng:this.center[0],lat:this.center[1]};}
@@ -164,3 +165,32 @@ assert.ok(Math.abs(selected.lon-73.01)<1e-8);
 assert.equal(fixedPin.style.left,'50%');
 assert.equal(fixedPin.style.top,'50%');
 console.log('Saved-address fixed screen pin and independent coordinate selection passed');
+
+// Only a typed native rider receives a bike. Route and destination stay
+// unchanged; automatic tracking is driven by new native camera targets.
+const trackWindow={innerWidth:400,innerHeight:800};
+const element=()=>({children:[],style:{},appendChild(e){this.children.push(e);},setAttribute(){},addEventListener(){}});
+vm.runInNewContext(fs.readFileSync('patches/src/main/resources/blinkit/osm/map.js','utf8'),{window:trackWindow,document:{getElementById:()=>null,createElement:element},maplibregl:{Map:MockMap,Marker:MockMarker}});
+const track=trackWindow.vtsMap;
+const tc={center:[73,23],zoom:15,bearing:0,x:.5,y:.5,tracking:true,follow:true};
+track.camera(tc);
+instance.callbacks.load();
+const route=[[73,23],[73.01,23.02]];
+track.features({markers:[[73.01,23.02]],lines:[route],rider:[73,23]});
+assert.equal(marker.point.join(','),'73,23');
+assert.equal(marker.options.draggable,false);
+assert.equal(marker.options.element.children[1].src,'rider.png');
+assert.equal(instance.getSource('vts-data').data.features.length,2);
+track.camera({...tc,center:[73.001,23.002]});
+assert.equal(instance.easeCount,1);
+track.features({markers:[[73.01,23.02]],lines:[route],rider:[73.002,23.004]});
+assert.equal(marker.point.join(','),'73.002,23.004');
+track.camera({...tc,center:[73.001,23.002]});
+assert.equal(instance.easeCount,1);
+track.camera({...tc,center:[73.005,23.006],follow:false});
+assert.equal(instance.easeCount,1);
+assert.equal(instance.getCenter().join(','),'73.001,23.002');
+track.features({markers:[[73.01,23.02]],lines:[route]});
+assert.equal(marker.map,null);
+assert.equal(track.selection({x:.5,y:.5,locked:false}),null);
+console.log('Typed rider artwork, route preservation, automatic tracking and recenter policy checks passed (mock renderer)');

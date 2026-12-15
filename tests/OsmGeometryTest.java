@@ -63,6 +63,13 @@ public class OsmGeometryTest {
         for(int i=0;i<20;i++)check(!gate.consume());
         check(gate.begin());gate.cancel();check(!gate.consume());
         check(gate.begin());check(gate.consume());check(!gate.pending());
+        check(OsmGeometry.followCenter(0,10,10,12)==6);
+        check(OsmGeometry.followCenter(0,10,0,12)==4);
+        check(OsmGeometry.followCenter(0,10,10,10)==5);
+        check(OsmGeometry.followCenter(0,10,5,12)==5);
+        check(OsmGeometry.recoveryDelay(1)==25000L);
+        check(OsmGeometry.recoveryDelay(2)==50000L);
+        check(OsmGeometry.recoveryDelay(99)==200000L);
         System.out.println("OSM geometry, permission, coordinate and single-update gesture checks passed");
     }
 }

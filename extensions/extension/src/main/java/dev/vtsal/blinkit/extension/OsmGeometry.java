@@ -33,6 +33,15 @@ public final class OsmGeometry {
     public static boolean reviewCanSelect(boolean heading,boolean policyKnown,boolean nativeDisabled,boolean marker,boolean config) {
         return heading&&policyKnown&&!nativeDisabled&&marker&&config;
     }
+    // A page bind, programmatic camera move, layout or renderer reload is
+    // not a user selection. Only a real gesture can arm one native update.
+    public static final class SelectionGate {
+        private boolean armed;
+        public boolean begin(){if(armed)return false;armed=true;return true;}
+        public boolean pending(){return armed;}
+        public boolean consume(){if(!armed)return false;armed=false;return true;}
+        public void cancel(){armed=false;}
+    }
     public static boolean sameCoordinate(double lat,double lon,double otherLat,double otherLon) {
         return valid(lat,lon)&&valid(otherLat,otherLon)&&Math.abs(lat-otherLat)<1e-7&&Math.abs(wrapLongitude(lon-otherLon))<1e-7;
     }

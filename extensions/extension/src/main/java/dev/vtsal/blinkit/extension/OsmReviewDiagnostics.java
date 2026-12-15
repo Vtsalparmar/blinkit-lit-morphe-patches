@@ -31,7 +31,7 @@ public final class OsmReviewDiagnostics {
             Activity a=active.get();
             if(a==null||a.isFinishing()||a.isDestroyed()){removeAll();return;}
             try{scan(a);}catch(RuntimeException|LinkageError ignored){removePanel();}
-            MAIN.postDelayed(this,1200);
+            if(manual&&panel!=null)MAIN.postDelayed(this,1200);
         }
     };
     private OsmReviewDiagnostics(){}
@@ -40,12 +40,21 @@ public final class OsmReviewDiagnostics {
         app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks(){
             public void onActivityCreated(Activity a,Bundle b){}
             public void onActivityStarted(Activity a){}
-            public void onActivityResumed(Activity a){MAIN.removeCallbacks(TICK);removeAll();active=new WeakReference<>(a);MAIN.postDelayed(TICK,500);}
+            public void onActivityResumed(Activity a){MAIN.removeCallbacks(TICK);removeAll();active=new WeakReference<>(a);}
             public void onActivityPaused(Activity a){if(active.get()==a){MAIN.removeCallbacks(TICK);removeAll();active.clear();}}
             public void onActivityStopped(Activity a){}
             public void onActivitySaveInstanceState(Activity a,Bundle b){}
             public void onActivityDestroyed(Activity a){if(active.get()==a){MAIN.removeCallbacks(TICK);removeAll();active.clear();}}
         });
+    }
+    // Called only from an attached address map, not during home startup.
+    // No recurring global hierarchy traversal when the trace is closed.
+    public static void showFor(View view){
+        Activity a=active.get();
+        if(a==null||a.isFinishing()||a.isDestroyed()||!view.isAttachedToWindow())return;
+        View root=a.getWindow().getDecorView();
+        if(view.getRootView()!=root||!(root instanceof FrameLayout))return;
+        ensureTrigger(a,(FrameLayout)root);
     }
     private static void removePanel(){if(panel!=null){if(panel.getParent() instanceof ViewGroup)((ViewGroup)panel.getParent()).removeView(panel);panel=null;}}
     private static void removeAll(){
@@ -59,7 +68,7 @@ public final class OsmReviewDiagnostics {
         trigger=new TextView(a);trigger.setText("OSM trace");trigger.setTextColor(Color.WHITE);
         trigger.setTextSize(11);trigger.setPadding(12,8,12,8);trigger.setBackgroundColor(0xDD2E4057);
         trigger.setElevation(101*a.getResources().getDisplayMetrics().density);
-        trigger.setOnClickListener(v->{manual=!manual;if(!manual)removePanel();else scan(a);});
+        trigger.setOnClickListener(v->{manual=!manual;MAIN.removeCallbacks(TICK);if(!manual)removePanel();else {scan(a);if(panel!=null)MAIN.postDelayed(TICK,1200);}});
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);
         lp.topMargin=(int)(56*a.getResources().getDisplayMetrics().density);
         root.addView(trigger,lp);
@@ -106,13 +115,13 @@ public final class OsmReviewDiagnostics {
     private static void scan(Activity a){
         View root=a.getWindow().getDecorView();
         if(!(root instanceof FrameLayout)){removeAll();return;}
-        if(!"com.blinkit.quickdelivery.ui.screens.address.map.views.AddressMapCwActivity".equals(a.getClass().getName())&&!containsAddressMap(root,0)){removeAll();return;}
+        if(trigger==null){removeAll();return;}
         ensureTrigger(a,(FrameLayout)root);
         if(!manual){removePanel();return;}
         int[] pos=new int[2];root.getLocationOnScreen(pos);
         ArrayList<String> hits=new ArrayList<>(),center=new ArrayList<>();
         collect(root,hits,center,pos[0]+root.getWidth()/2,pos[1]+root.getHeight()*2/5,0);
-        StringBuilder report=new StringBuilder("OSM REVIEW TRACE 22\n").append(a.getClass().getSimpleName()).append('\n');
+        StringBuilder report=new StringBuilder("OSM REVIEW TRACE 23\n").append(a.getClass().getSimpleName()).append('\n');
         report.append(OsmMapBridge.reviewTrace()).append("\nMap views: ").append(hits.size()).append('\n');
         for(String h:hits)report.append(h).append('\n');
         report.append("Center stack:\n");

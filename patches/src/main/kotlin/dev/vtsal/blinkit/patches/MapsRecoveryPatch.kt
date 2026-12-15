@@ -51,6 +51,9 @@ private const val SNIPPET_DATA = "Lcom/blinkit/commons/ui/ui/snippets/mapSnippet
 private const val MODERN = "Lcom/blinkit/commons/ui/ui/customviews/AddressMapView;"
 private const val MARKER = "Lcom/blinkit/commons/ui/base/data/MarkerData;"
 private const val ADDRESS_CW = "Lcom/blinkit/quickdelivery/ui/screens/address/map/views/AddressMapCwFragment;"
+private object AddressCoordinateUpdate : Fingerprint(definingClass = ADDRESS_CW, name = "D4",
+    parameters = listOf("Ljava/lang/Double;", "Ljava/lang/Double;", "Ljava/lang/Float;"),
+    returnType = "Lcom/zomato/ui/atomiclib/data/action/ActionItemData;")
 private object AddressPageAction : Fingerprint(definingClass = ADDRESS_CW, name = "J4",
     parameters = listOf("Ljava/lang/Object;"), returnType = "Z")
 private object AddressPageBind : Fingerprint(definingClass = ADDRESS_CW, name = "A4",
@@ -303,6 +306,9 @@ val openStreetMap = patch(
                 field.name == "g" && field.type == "Z"
         })
         action.addInstructions(0, "invoke-static/range {p0 .. p1}, $BRIDGE->captureAddressAction(Ljava/lang/Object;Ljava/lang/Object;)V")
+        val coordinateUpdate = AddressCoordinateUpdate.method
+        check(coordinateUpdate.accessFlags == 0x11 && coordinateUpdate.implementation?.registerCount == 14)
+        coordinateUpdate.addInstructions(0, "invoke-static/range {p0 .. p3}, $BRIDGE->observeNativeAddressUpdate(Ljava/lang/Object;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Float;)V")
         installCallback("OsmReviewDiagnostics")
         OsmAssets.install()
     }

@@ -58,8 +58,8 @@ public final class OsmMapBridge {
                 .append(" vis=").append(s.visible?1:0).append(" a=").append(Math.round(s.web.getAlpha()*100))
                 .append(" target=").append(s.legacyState!=null&&s.legacyState.target?1:0)
                 .append(" lock=").append(s.legacyState!=null&&s.lockedLegacy()?1:0)
-                .append(" mode=").append(s.directPreview?"fixed-review":s.directEditor?"fixed-edit":"nested");
-            if(s.kind==3&&s.legacyState!=null)out.append(" edit=").append(s.legacyState.editSurface?1:0).append(" native=").append(s.map!=null?1:0).append(" listener=").append(s.legacyState.modernListener?1:0).append(" disabled=").append(nativeReadOnly(s.legacyState)?1:0).append(" bind=").append(s.legacyState.editBindAttempts);
+                .append(" mode=").append(s.directPreview?"fixed-review":s.directEditor?(s.legacyState.reviewHeadingConfirmed?"review-select":"fixed-edit"):"nested");
+            if(s.kind==3&&s.legacyState!=null)out.append(" update=").append(s.legacyState.nativeMatches).append("/").append(s.legacyState.nativeUpdates).append(" edit=").append(s.legacyState.editSurface?1:0).append(" native=").append(s.map!=null?1:0).append(" listener=").append(s.legacyState.modernListener?1:0).append(" disabled=").append(nativeReadOnly(s.legacyState)?1:0).append(" bind=").append(s.legacyState.editBindAttempts);
             if(s.directPreview)out.append(" labels=").append(s.reviewLabels).append(" mapErr=").append(s.reviewErrors).append(" styleErr=").append(s.reviewStyleErrors)
                 .append("\nsource ").append(s.reviewSource).append(" fallback=").append(s.reviewFallback);
         }
@@ -145,7 +145,8 @@ public final class OsmMapBridge {
         double lat, lon, zoom, chosenLat, chosenLon, chosenZoom;
         boolean target, chosen, dispatching, pending = true, touching, announced;
         boolean modernListener, modernEnabled=true, pageReadOnly;
-        boolean interactionKnown, reviewSurface, editSurface, pagePolicyKnown;
+        boolean interactionKnown, reviewSurface, reviewHeadingConfirmed, editSurface, pagePolicyKnown;
+        int nativeUpdates,nativeMatches;
         WeakReference<Object> configFragment, configAction, installedConfig;
         int editBindAttempts;
         WeakReference<Object> pageModel;
@@ -314,12 +315,18 @@ public final class OsmMapBridge {
     private static boolean nativeReadOnly(LegacyState s) {
         return s.pageReadOnly || (s.interactionKnown && !s.modernEnabled);
     }
+    private static boolean reviewCanSelect(LegacyState s){
+        // Heading alone does not grant or remove native editing permission.
+        // The native config, marker and parent model must all belong to this page.
+        return OsmGeometry.reviewCanSelect(s.reviewHeadingConfirmed,s.pagePolicyKnown,nativeReadOnly(s),
+            actual(s.markerLat,s.markerLon),s.configFragment!=null&&s.configFragment.get()!=null&&
+            s.configAction!=null&&s.configAction.get()!=null);
+    }
     private static boolean readOnly(LegacyState s) {
-        return nativeReadOnly(s)||s.reviewSurface;
+        return nativeReadOnly(s)||(s.reviewSurface&&!reviewCanSelect(s));
     }
     private static boolean directEditor(LegacyState s){
-        // Positive editable-page identity AND native permission are required.
-        return s.editSurface&&s.pagePolicyKnown&&!readOnly(s);
+        return s.pagePolicyKnown&&!nativeReadOnly(s)&&(s.editSurface&&!s.reviewSurface||reviewCanSelect(s));
     }
     private static boolean parentSurface(LegacyState s){return readOnly(s)||directEditor(s);}
     private static ActivityContext addressActivity(View v) {
@@ -369,6 +376,7 @@ public final class OsmMapBridge {
             screenHeading(activity.root,0,"Edit delivery pin")||screenHeading(activity.root,0,"Confirm delivery pin")||
             screenHeading(activity.root,0,"Edit address")||screenHeading(activity.root,0,"Choose delivery location"));
         s.editSurface=edit;
+        s.reviewHeadingConfirmed=heading;
         boolean pin=false;
         try{
             Object candidate=call(owner,"getDraggableMarkerView");
@@ -388,7 +396,7 @@ public final class OsmMapBridge {
     }
     private static void resetEditBinding(LegacyState s){
         s.configFragment=null;s.configAction=null;s.installedConfig=null;s.editBindAttempts=0;
-        s.interactionKnown=false;s.modernEnabled=true;s.modernListener=false;s.editSurface=false;
+        s.interactionKnown=false;s.modernEnabled=true;s.modernListener=false;s.editSurface=false;s.reviewHeadingConfirmed=false;s.nativeUpdates=0;s.nativeMatches=0;
     }
     // The original config runnable installs BOTH setPinMarker and
     // setDragListener only after BMapView.g becomes true. Rebind just those
@@ -446,6 +454,17 @@ public final class OsmMapBridge {
     }
     // Only the original native idle callback may read the settled independent
     // selection. A missing GoogleMap object is not a missing address target.
+    // Observe the real native page update, not a network response. Diagnostics
+    // contain only counts and an equality result, never coordinates.
+    public static void observeNativeAddressUpdate(Object fragment,Double lat,Double lon,Float zoom){
+        try{
+            Object owner=field(field(fragment,"J1"),"d");
+            LegacyState s=LEGACY.get(owner);
+            if(s==null||!s.dispatching||!s.chosen||s.pending)return;
+            s.nativeUpdates++;
+            if(OsmGeometry.sameCoordinate(s.chosenLat,s.chosenLon,number(lat),number(lon)))s.nativeMatches++;
+        }catch(Exception|LinkageError ignored){}
+    }
     public static Object modernSelectedCamera(Object owner){
         LegacyState s=LEGACY.get(owner);
         Session active=s==null||s.session==null?null:s.session.get();
@@ -1238,6 +1257,9 @@ public final class OsmMapBridge {
                             Math.abs(OsmGeometry.wrapLongitude(s.chosenLon-lon))>1e-7;
                         boolean notify = changed || seenRevision != revision || s.announced;
                         s.chosenLat=lat; s.chosenLon=lon; s.chosenZoom=zoom;
+                        // A subsequent listener refresh must seed from the
+                        // last settled selection, not the first page target.
+                        if(!lockedLegacy()){s.lat=lat;s.lon=lon;s.zoom=zoom;}
                         s.chosen=true; s.pending=false; s.announced=false; seenRevision=revision;
                         phase="OSM-READY";
                         if (notify && !directPreview && !readOnly(s) && !lockedLegacy()) legacyCallback(true);

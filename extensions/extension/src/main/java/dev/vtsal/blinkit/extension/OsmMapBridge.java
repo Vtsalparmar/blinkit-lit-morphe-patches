@@ -40,31 +40,6 @@ import java.util.WeakHashMap;
  */
 public final class OsmMapBridge {
     private static final String TAG = "VtsalOsmMap";
-    private static int pageCalls,pageBound,actionCalls,configCalls,markerCalls,explicitCalls,moveCalls,attachCalls,attachErrors;
-    private static String reviewStage="none";
-    public static String reviewTrace(){
-        StringBuilder out=new StringBuilder("page ").append(pageCalls).append('/').append(pageBound)
-            .append(" action ").append(actionCalls).append('/').append(configCalls)
-            .append(" marker ").append(markerCalls).append(" explicit ").append(explicitCalls)
-            .append(" move ").append(moveCalls).append("\nattach ").append(attachCalls).append(" err ").append(attachErrors)
-            .append(" last ").append(reviewStage);
-        int count=0;
-        for(WeakReference<Session> ref:SESSIONS.values()){
-            Session s=ref.get();
-            if(s==null||s.closed||!s.frame.isAttachedToWindow()||!s.frame.isShown())continue;
-            if(count++>=4)break;
-            out.append("\nS").append(s.kind).append(s.directPreview?" review":"")
-                .append(" ").append(s.phase).append(" loaded=").append(s.loaded?1:0)
-                .append(" vis=").append(s.visible?1:0).append(" a=").append(Math.round(s.web.getAlpha()*100))
-                .append(" target=").append(s.legacyState!=null&&s.legacyState.target?1:0)
-                .append(" lock=").append(s.legacyState!=null&&s.lockedLegacy()?1:0)
-                .append(" mode=").append(s.directPreview?"fixed-review":s.directEditor?(s.legacyState.reviewHeadingConfirmed?"review-select":"fixed-edit"):"nested");
-            if(s.kind==3&&s.legacyState!=null)out.append(" update=").append(s.legacyState.nativeMatches).append("/").append(s.legacyState.nativeUpdates).append(" edit=").append(s.legacyState.editSurface?1:0).append(" native=").append(s.map!=null?1:0).append(" listener=").append(s.legacyState.modernListener?1:0).append(" disabled=").append(nativeReadOnly(s.legacyState)?1:0).append(" bind=").append(s.legacyState.editBindAttempts);
-            if(s.directPreview)out.append(" labels=").append(s.reviewLabels).append(" mapErr=").append(s.reviewErrors).append(" styleErr=").append(s.reviewStyleErrors)
-                .append("\nsource ").append(s.reviewSource).append(" fallback=").append(s.reviewFallback);
-        }
-        return out.toString();
-    }
     private static final String ORIGIN = "https://blinkit-map.invalid/";
     private static final String TILE_HOST = "tiles.openfreemap.org";
     private static final String MAP_VIEW = "com.google.android.gms.maps.MapView";
@@ -146,7 +121,7 @@ public final class OsmMapBridge {
         boolean target, chosen, dispatching, pending = true, touching, announced;
         boolean modernListener, modernEnabled=true, pageReadOnly;
         boolean interactionKnown, reviewSurface, reviewHeadingConfirmed, editSurface, pagePolicyKnown;
-        int nativeUpdates,nativeMatches,gestureEpoch;
+        int gestureEpoch;
         final OsmGeometry.SelectionGate selectionGate=new OsmGeometry.SelectionGate();
         WeakReference<Object> configFragment, configAction, installedConfig;
         int editBindAttempts;
@@ -191,15 +166,15 @@ public final class OsmMapBridge {
     }
     public static void bindAddressPage(Object fragment) {
         if(fragment==null)return;
-        pageCalls++;reviewStage="page-entry";
+        
         MAIN.post(()->{
             try {
                 Object binding=field(fragment,"J1");
                 Object owner=field(binding,"d");
                 if(!(owner instanceof View)||!ADDRESS_VIEW.equals(owner.getClass().getName()))return;
                 Object model=call(fragment,"I4");
-                if(model==null){reviewStage="model-null";return;}
-                pageBound++;reviewStage="page-bound";
+                if(model==null){return;}
+                
                 LegacyState s=legacy(owner);
                 Object old=s.pageModel==null?null:s.pageModel.get();
                 if(old!=model){
@@ -230,7 +205,7 @@ public final class OsmMapBridge {
                     Log.i(TAG,s.pageReadOnly?"Read-only address page bound":"Interactive address page bound");
                 }
                 schedule(owner,null,3,0);
-            }catch(Exception|LinkageError ignored){reviewStage="page-"+ignored.getClass().getSimpleName();Log.w(TAG,"Address page model unavailable");}
+            }catch(Exception|LinkageError ignored){Log.w(TAG,"Address page model unavailable");}
         });
     }
     // J4 receives the genuine server action BEFORE Google Maps gates its
@@ -243,7 +218,7 @@ public final class OsmMapBridge {
         if(Looper.myLooper()!=Looper.getMainLooper()){
             MAIN.post(()->captureAddressAction(fragment,action));return;
         }
-        actionCalls++;reviewStage="action-entry";
+        
         try{
             Object owner=field(field(fragment,"J1"),"d");
             if(!(owner instanceof FrameLayout)||!ADDRESS_VIEW.equals(owner.getClass().getName()))return;
@@ -264,27 +239,27 @@ public final class OsmMapBridge {
             s.pageReadOnly=Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction"));s.pagePolicyKnown=true;
             float zoom=(float)number(field(model,"zoomLevel"));
             if(CONFIG_ACTION.equals(type)){
-                configCalls++;reviewStage="config";
+                
                 s.configFragment=new WeakReference<>(fragment);s.configAction=new WeakReference<>(action);s.editBindAttempts=0;
                 // The exact native draggableMarker is authoritative for the
                 // delivery pin. Do not guess from unrelated POI markers.
                 JSONArray point=marker(field(action,"draggableMarker"));
                 if(point!=null){
-                    markerCalls++;reviewStage="config-marker";
+                    
                     s.markerLat=point.getDouble(1);s.markerLon=point.getDouble(0);
                     if(!samePageTarget(s,s.markerLat,s.markerLon)&&(readOnly(s)||!s.target))setModernTarget(owner,s.markerLat,s.markerLon,zoom);
                     Log.i(TAG,"Address config received before native map gate; marker available");
                 }else{
                     double[] explicit=explicitAddress(call(model,"n"));
-                    if(explicit!=null){explicitCalls++;s.explicitLat=explicit[0];s.explicitLon=explicit[1];if(readOnly(s)||!s.target)setModernTarget(owner,explicit[0],explicit[1],zoom);}
+                    if(explicit!=null){s.explicitLat=explicit[0];s.explicitLon=explicit[1];if(readOnly(s)||!s.target)setModernTarget(owner,explicit[0],explicit[1],zoom);}
                     Log.i(TAG,"Address config received before native map gate; no draggable marker");
                 }
             }else{
                 double lat=number(field(action,"latitude")),lon=number(field(action,"longitude"));
-                if(actual(lat,lon)){moveCalls++;setModernTarget(owner,lat,lon,zoom);}
+                if(actual(lat,lon)){setModernTarget(owner,lat,lon,zoom);}
             }
             schedule(owner,null,3,0);
-        }catch(Exception|LinkageError ignored){reviewStage="action-"+ignored.getClass().getSimpleName();Log.w(TAG,"Address action capture unavailable");}
+        }catch(Exception|LinkageError ignored){Log.w(TAG,"Address action capture unavailable");}
     }
     private static double[] explicitAddress(Object api) {
         if(api==null)return null;
@@ -407,7 +382,7 @@ public final class OsmMapBridge {
         if(next==s.reviewSurface)return false;
         s.reviewSurface=next;
         s.pending=true;s.chosen=false;s.touching=false;s.announced=false;s.selectionGate.cancel();s.serial++;
-        reviewStage=next?"review-surface":"interactive-surface";
+        
         return true;
     }
     private static void resetEditBinding(LegacyState s){
@@ -453,9 +428,9 @@ public final class OsmMapBridge {
                 s.modernListener=true;s.installedConfig=new WeakReference<>(action);
                 // A listener replacement is not a camera movement.
                 s.pending=true;
-                reviewStage="edit-listener-bound";
+                
             }
-        }catch(Exception|LinkageError ignored){reviewStage="edit-bind-"+ignored.getClass().getSimpleName();}
+        }catch(Exception|LinkageError ignored){}
     }
     public static void modernInteraction(Object owner,boolean enabled) {
         if(owner==null)return;
@@ -471,17 +446,6 @@ public final class OsmMapBridge {
     }
     // Only the original native idle callback may read the settled independent
     // selection. A missing GoogleMap object is not a missing address target.
-    // Observe the real native page update, not a network response. Diagnostics
-    // contain only counts and an equality result, never coordinates.
-    public static void observeNativeAddressUpdate(Object fragment,Double lat,Double lon,Float zoom){
-        try{
-            Object owner=field(field(fragment,"J1"),"d");
-            LegacyState s=LEGACY.get(owner);
-            if(s==null||!s.dispatching||!s.chosen||s.pending)return;
-            s.nativeUpdates++;
-            if(OsmGeometry.sameCoordinate(s.chosenLat,s.chosenLon,number(lat),number(lon)))s.nativeMatches++;
-        }catch(Exception|LinkageError ignored){}
-    }
     public static Object modernSelectedCamera(Object owner){
         LegacyState s=LEGACY.get(owner);
         Session active=s==null||s.session==null?null:s.session.get();
@@ -643,10 +607,10 @@ public final class OsmMapBridge {
                 Session session = new Session(frame, owner, current, kind);
                 SESSIONS.put(frame, new WeakReference<>(session));
                 session.start();
-                attachCalls++;reviewStage="attach-"+kind;
+                
                 Log.i(TAG, "Renderer attached to map kind " + kind);
             } catch (Exception | LinkageError ignored) {
-                attachErrors++;reviewStage="attach-"+ignored.getClass().getSimpleName();
+                
                 Log.w(TAG, "Could not attach map renderer");
             }
         }, attempt == 0 ? 0 : 250);
@@ -820,8 +784,7 @@ public final class OsmMapBridge {
         int sentSerial = -1, seenRevision = -1;
         double pinX = Double.NaN, pinY = Double.NaN;
         boolean nativePinVisible;
-        int reviewLabels=-1,reviewErrors,reviewStyleErrors,reviewFallback;
-        String reviewSource="-";
+
         boolean closed, loaded, pending, warned, visible;
         int reloads, evaluation;
         long pendingSince, lastHealthy=android.os.SystemClock.uptimeMillis(), lastModeCheck, nextReload, healthySince;
@@ -1264,7 +1227,7 @@ public final class OsmMapBridge {
                 if(changed){visible=false;web.setAlpha(0f);}
                 String command="(function(){if(!window.vtsMap)return 0;";
                 if(changed)command+="window.vtsMap.camera("+cameraJson+");window.vtsMap.features("+featureJson+");";
-                command+="window.vtsMap.resizePreview();return {status:window.vtsMap.failed()?3:(window.vtsMap.ready()?(window.vtsMap.settled()?2:(window.vtsMap.browsing()?5:4)):1),stats:window.vtsMap.reviewStats()};})()";
+                command+="window.vtsMap.resizePreview();return {status:window.vtsMap.failed()?3:(window.vtsMap.ready()?(window.vtsMap.settled()?2:(window.vtsMap.browsing()?5:4)):1 )};})()";
                 final int request=s.serial,token=++evaluation;
                 pending=true;pendingSince=android.os.SystemClock.uptimeMillis();
                 web.evaluateJavascript(command,raw->{
@@ -1273,13 +1236,7 @@ public final class OsmMapBridge {
                     if(request!=s.serial)return;
                     try{
                         JSONObject result=new JSONObject(raw);
-                        JSONObject stats=result.optJSONObject("stats");
-                        if(stats!=null){
-                            reviewLabels=stats.optInt("labels",-1);reviewErrors=stats.optInt("errors",0);
-                            reviewStyleErrors=stats.optInt("styleErrors",0);reviewFallback=stats.optInt("fallback",0);
-                            JSONObject src=stats.optJSONObject("source");
-                            if(src!=null)reviewSource="roads="+src.optInt("roads")+" places="+src.optInt("places")+" poi="+src.optInt("pois")+" house="+src.optInt("house")+" other="+src.optInt("other");
-                        }
+
                         raw=String.valueOf(result.optInt("status",0));
                     }catch(Exception ignored){phase="OSM-03";return;}
                     if("3".equals(raw)){reload();return;}

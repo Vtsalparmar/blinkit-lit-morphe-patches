@@ -1,0 +1,142 @@
+name: OpenStreetMap candidate
+on:
+  push:
+    branches: [fix/openstreetmap]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test OSM geometry and JavaScript syntax
+        run: |
+          mkdir -p /tmp/osm-test
+          javac -d /tmp/osm-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/OsmGeometry.java tests/OsmGeometryTest.java
+          java -cp /tmp/osm-test OsmGeometryTest
+          node --check patches/src/main/resources/blinkit/osm/map.js
+          node tests/osm-camera.test.js
+      - name: Bundle pinned MapLibre assets
+        run: bash scripts/prepare-osm-assets.sh
+      - name: Verify bundled map coordinate accuracy
+        run: node tests/osm-coordinate-accuracy.test.js
+      - name: Test scoped order history hint policy
+        run: |
+          mkdir -p /tmp/blinkit-hint-test
+          javac -d /tmp/blinkit-hint-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/HistoryHintPolicy.java tests/HistoryHintPolicyTest.java
+          java -cp /tmp/blinkit-hint-test HistoryHintPolicyTest
+      - name: Test live cart label and monetary formatting
+        run: |
+          mkdir -p /tmp/blinkit-cart-test
+          javac -d /tmp/blinkit-cart-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/CartValuePolicy.java tests/CartValuePolicyTest.java
+          java -cp /tmp/blinkit-cart-test CartValuePolicyTest
+      - name: Test spending ledger
+        run: |
+          mkdir -p /tmp/blinkit-spending-test
+          javac -d /tmp/blinkit-spending-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingLedger.java tests/SpendingLedgerTest.java
+          java -cp /tmp/blinkit-spending-test SpendingLedgerTest
+      - name: Test automatic history sync policy
+        run: |
+          mkdir -p /tmp/blinkit-sync-test
+          javac -d /tmp/blinkit-sync-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/HistorySyncPolicy.java tests/HistorySyncPolicyTest.java
+          java -cp /tmp/blinkit-sync-test HistorySyncPolicyTest
+      - name: Test history failure privacy
+        run: |
+          mkdir -p /tmp/blinkit-failure-test
+          javac -d /tmp/blinkit-failure-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/HistoryFailure.java tests/retrofit2/HttpException.java tests/HistoryFailureTest.java
+          java -cp /tmp/blinkit-failure-test HistoryFailureTest
+      - name: Test scoped order card extraction
+        run: |
+          mkdir -p /tmp/blinkit-order-card-test
+          javac -d /tmp/blinkit-order-card-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingLedger.java extensions/extension/src/main/java/dev/vtsal/blinkit/extension/OrderCardPolicy.java extensions/extension/src/main/java/dev/vtsal/blinkit/extension/OrderCardReader.java tests/OrderCardPolicyTest.java
+          java -cp /tmp/blinkit-order-card-test OrderCardPolicyTest
+          javac -cp /tmp/blinkit-order-card-test -d /tmp/blinkit-order-card-test $(find tests/order-card-fixtures -name '*.java') tests/OrderCardReaderTest.java
+          java -cp /tmp/blinkit-order-card-test dev.vtsal.blinkit.extension.OrderCardReaderTest
+      - name: Test dashboard presentation and month comparison
+        run: |
+          mkdir -p /tmp/blinkit-spending-presentation
+          javac -d /tmp/blinkit-spending-presentation extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingLedger.java extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingPresentation.java tests/SpendingPresentationTest.java
+          java -cp /tmp/blinkit-spending-presentation SpendingPresentationTest
+      - name: Test spending calendar
+        run: |
+          mkdir -p /tmp/blinkit-calendar-test
+          javac -d /tmp/blinkit-calendar-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingLedger.java extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingCalendar.java tests/SpendingCalendarTest.java
+          java -cp /tmp/blinkit-calendar-test SpendingCalendarTest
+      - name: Test shopping habits
+        run: |
+          mkdir -p /tmp/blinkit-shopping-habits
+          javac -d /tmp/blinkit-shopping-habits extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingLedger.java extensions/extension/src/main/java/dev/vtsal/blinkit/extension/ShoppingHabits.java tests/ShoppingHabitsTest.java
+          java -cp /tmp/blinkit-shopping-habits ShoppingHabitsTest
+      - name: Verify Insights integration source contracts
+        run: python3 tests/verify_insights_integration.py
+      - name: Verify cart glow drawing scope
+        run: python3 tests/verify_cart_glow.py
+      - name: Build Blinkit 0.0.4 test bundle
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :patches:buildAndroid --no-daemon
+      - name: Verify four approved icon assets in MPP
+        run: python3 tests/verify_icon_assets.py
+      - name: Preserve Android-ready bundle before metadata generation
+        run: |
+          mkdir -p release-staging
+          cp patches/build/libs/patches-0.0.4.mpp release-staging/patches-0.0.4.mpp
+          python3 tests/verify_android_bundle.py release-staging/patches-0.0.4.mpp 0.0.4
+      - name: Generate patch compatibility metadata
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :patches:generatePatchesList --no-daemon
+      - name: Verify candidate patch metadata
+        run: |
+          python3 - <<'PY'
+          import json, zipfile
+          metadata = json.load(open("patches-list.json"))
+          patches = {p["name"]: p for p in metadata["patches"]}
+          assert len(patches) == 15
+          preserve = patches["Fix maps"]
+          assert preserve["default"] is True
+          assert not preserve.get("options")
+          assert sum(p["default"] is True for p in patches.values()) == 15
+          pkg = preserve["compatiblePackages"][0]
+          assert pkg["packageName"] == "com.grofers.customerapp"
+          assert pkg["targets"][0]["version"] == "18.44.0"
+          with zipfile.ZipFile("release-staging/patches-0.0.4.mpp") as z:
+              dex = z.read("classes.dex")
+              assert b"MapsRecoveryPatchKt" in dex
+              assert b"OsmMapBridge" in z.read("extensions/extension.mpe")
+              assert b"LegacyMapReady" in dex
+              assert b"LegacyMapCreate" in dex
+              for hook in (b"LegacyMapBind", b"NativeMapAttached", b"NativeMapData", b"MapSnippetBind", b"CrystalCreate", b"ModernMove", b"ModernMoveWithAction", b"ModernPin", b"ModernListener", b"ModernInteraction", b"ModernIdle", b"ModernZoom", b"AddressPageBind", b"AddressPageChildren", b"AddressPageAction", b"AddressCoordinateUpdate"):
+                  assert hook in dex, hook
+              for hook in (b"LegacyCameraMove", b"LegacyCameraRead", b"LegacyCameraIdle", b"LegacyConfirm"):
+                  assert hook in dex, hook
+              ext = z.read("extensions/extension.mpe")
+              assert b"attachLegacy" in ext and b"observeLegacy" in ext
+              assert b"OSM-04" in ext
+              for entry in (b"observeView", b"modelCamera", b"restart", b"reload", b"settled", b"bindMapData", b"bindMapSnippet", b"observeCrystal", b"rebindLegacy", b"modernMove", b"modernPin", b"modernListener", b"modernInteraction", b"modernCameraForMap", b"suppressModernIdle", b"bindAddressPage", b"updateShimmer", b"restoreShimmer", b"directPreview", b"explicitAddress", b"explicitCoordinate", b"OSM-05", b"captureAddressAction", b"OsmReviewDiagnostics", b"reviewTrace", b"OSM REVIEW TRACE 23", b"previewSurface", b"refreshPreviewMode", b"runPreview", b"OSM-READY", b"reviewZoom", b"reviewStats", b"resizePreview", b"reviewSource", b"prepareModernEdit", b"resetEditBinding", b"modernSelectedCamera", b"modernSelectedZoom", b"directEditor", b"fixed-review", b"review-select", b"observeNativeAddressUpdate", b"sameCoordinate", b"gestureEpoch", b"SelectionGate", b"samePageTarget", b"isRider", b"appendTyped", b"crystal_rider"):
+                  assert entry in ext, entry
+              for entry in (b"legacyMove", b"legacyCamera", b"suppressLegacyIdle", b"allowLegacyConfirm"):
+                  assert entry in ext, entry
+              assert b"OsmGeometry" in z.read("extensions/extension.mpe")
+              for asset in ("index.html", "map.js", "maplibre-gl.js", "maplibre-gl.css", "LICENSE.txt"):
+                  assert len(z.read("blinkit/osm/" + asset)) > 0, asset
+          print("Candidate metadata verified")
+          PY
+      - name: Verify staged Android bundle after metadata generation
+        run: python3 tests/verify_android_bundle.py release-staging/patches-0.0.4.mpp 0.0.4
+      - name: Upload test bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: blinkit-openstreetmap-live-tracking-mpp
+          path: release-staging/patches-0.0.4.mpp
+          if-no-files-found: error
+          retention-days: 14

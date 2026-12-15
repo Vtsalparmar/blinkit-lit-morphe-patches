@@ -28,7 +28,8 @@ public final class NativeHistorySync{
     private static SharedPreferences watched;
     private static int started;
     private static long generation,lastStart;
-    private static boolean running,installed,foreground;
+    private static boolean running,installed,foreground,homeResumed;
+    private static final String HOME="com.blinkit.home.HomeActivity";
     private static byte[] visibleAccount;
     private static HistoryCache.Saved snapshot;
     private static String message="Automatic history sync pending";
@@ -42,7 +43,7 @@ public final class NativeHistorySync{
     private static final SharedPreferences.OnSharedPreferenceChangeListener ACCOUNT_LISTENER=(p,k)->{
         if(k==null||"cell".equals(k))MAIN.post(()->{
             invalidate(true);
-            if(foreground&&RuntimePreferences.showDashboard())MAIN.postDelayed(START,1000);
+            if(foreground&&homeResumed&&RuntimePreferences.showDashboard())MAIN.postDelayed(START,1000);
         });
     };
     private NativeHistorySync(){}
@@ -51,17 +52,27 @@ public final class NativeHistorySync{
         a.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks(){
             @Override public void onActivityCreated(Activity a,Bundle b){}
             @Override public void onActivityStarted(Activity a){
-                if(++started==1){foreground=true;if(RuntimePreferences.showDashboard())MAIN.postDelayed(START,1000);}
+                if(++started==1){foreground=true;}
             }
             @Override public void onActivityResumed(Activity a){
-                if(RuntimePreferences.showDashboard()&&"com.blinkit.home.HomeActivity".equals(a.getClass().getName())&&!running&&snapshot==null){
-                    MAIN.removeCallbacks(START);MAIN.postDelayed(START,800);
+                homeResumed=HOME.equals(a.getClass().getName());
+                if(homeResumed&&RuntimePreferences.showDashboard()&&!running){
+                    // Let the first Home frames render before automatic history network work.
+                    MAIN.removeCallbacks(START);MAIN.postDelayed(START,3500);
+                }else if(!homeResumed){
+                    MAIN.removeCallbacks(START);
+                    if(running){stop("Sync paused · return to Home to refresh");lastStart=0;}
                 }
             }
-            @Override public void onActivityPaused(Activity a){}
+            @Override public void onActivityPaused(Activity a){
+                if(HOME.equals(a.getClass().getName())){
+                    homeResumed=false;MAIN.removeCallbacks(START);
+                    if(running){stop("Sync paused · return to Home to refresh");lastStart=0;}
+                }
+            }
             @Override public void onActivityStopped(Activity a){
                 started=Math.max(0,started-1);
-                if(started==0){foreground=false;MAIN.removeCallbacks(START);if(running)stop("Sync paused · reopen Blinkit to refresh");}
+                if(started==0){foreground=false;homeResumed=false;lastStart=0;MAIN.removeCallbacks(START);if(running)stop("Sync paused · reopen Blinkit to refresh");}
             }
             @Override public void onActivitySaveInstanceState(Activity a,Bundle b){}
             @Override public void onActivityDestroyed(Activity a){}
@@ -70,12 +81,12 @@ public final class NativeHistorySync{
     public static void preferenceChanged(boolean on){
         MAIN.post(()->{
             if(!on){invalidate(true);message="Disabled";notifyUI();}
-            else if(foreground){lastStart=0;MAIN.removeCallbacks(START);MAIN.postDelayed(START,700);}
+            else if(foreground&&homeResumed){lastStart=0;MAIN.removeCallbacks(START);MAIN.postDelayed(START,700);}
         });
     }
     public static void request(){MAIN.post(()->start(true));}
     static void onInsightsOpened(){
-        if(foreground&&RuntimePreferences.showDashboard()&&!running&&snapshot==null){
+        if(foreground&&homeResumed&&RuntimePreferences.showDashboard()&&!running&&snapshot==null){
             MAIN.removeCallbacks(START);MAIN.postDelayed(START,100);
         }
     }
@@ -103,7 +114,7 @@ public final class NativeHistorySync{
         }catch(Exception|LinkageError e){return null;}
     }
     private static boolean same(byte[] a,byte[] b){return a!=null&&b!=null&&MessageDigest.isEqual(a,b);}
-    private static boolean valid(Run r){return r!=null&&r==current&&r.generation==generation&&running&&foreground&&RuntimePreferences.showDashboard()&&same(r.account,account(false));}
+    private static boolean valid(Run r){return r!=null&&r==current&&r.generation==generation&&running&&foreground&&homeResumed&&RuntimePreferences.showDashboard()&&same(r.account,account(false));}
     private static void invalidate(boolean erase){
         cancelCurrent();generation++;current=null;running=false;snapshot=null;visibleAccount=null;pages=unknown=0;shapes.clear();lastStart=0;
         MAIN.removeCallbacks(START);
@@ -146,7 +157,7 @@ public final class NativeHistorySync{
             "\nTotals use delivered order values from available history.\nModel types / redacted field formats:\n"+String.join("\n",shapes);
     }
     private static void start(boolean explicit){
-        if(app==null||!foreground||!RuntimePreferences.showDashboard()||running)return;
+        if(app==null||!foreground||!homeResumed||!RuntimePreferences.showDashboard()||running)return;
         byte[] id=account(true);
         if(id==null){invalidate(true);message="Sign in to sync orders";notifyUI();return;}
         if(!same(id,visibleAccount)){invalidate(false);visibleAccount=id;}

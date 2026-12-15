@@ -27,6 +27,8 @@ jobs:
           node tests/osm-camera.test.js
       - name: Bundle pinned MapLibre assets
         run: bash scripts/prepare-osm-assets.sh
+      - name: Verify bundled map coordinate accuracy
+        run: node tests/osm-coordinate-accuracy.test.js
       - name: Test scoped order history hint policy
         run: |
           mkdir -p /tmp/blinkit-hint-test

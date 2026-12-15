@@ -21,7 +21,7 @@ import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodRefere
 
 private const val BMAP = "Lcom/blinkit/commons/ui/base/gms/BMapView;"
 private const val CRYSTAL = "Lcom/blinkit/commons/ui/base/gms/CrystalMapFragment;"
-private const val GOOGLE = "Lcom/google/android/gms/maps/g;"
+private const val GOOGLE = "Lcom/google/android/gms/maps/f;"
 private const val BRIDGE = "Ldev/vtsal/blinkit/extension/OsmMapBridge;"
 
 private const val LEGACY = "Lcom/blinkit/consumerapp/ui/screens/address/map/MapFragment;"
@@ -31,7 +31,7 @@ private object LegacyMapReady : Fingerprint(
 private object LegacyMapBind : Fingerprint(definingClass = LEGACY, name = "S3",
     parameters = listOf("Landroid/os/Bundle;"), returnType = "V")
 private object LegacyMapCreate : Fingerprint(
-    definingClass = LEGACY, name = "Z2",
+    definingClass = LEGACY, name = "Y2",
     parameters = listOf("Landroid/os/Bundle;"), returnType = "V")
 
 private const val LATLNG = "Lcom/google/android/gms/maps/model/LatLng;"
@@ -41,7 +41,7 @@ private object LegacyCameraMove : Fingerprint(definingClass = LEGACY, name = "i4
 private object LegacyCameraRead : Fingerprint(definingClass = LEGACY, name = "b4",
     parameters = listOf("I"), returnType = CAMERA)
 private object LegacyCameraIdle : Fingerprint(
-    definingClass = "Lcom/blinkit/consumerapp/ui/screens/address/map/h;", name = "c",
+    definingClass = "Lcom/blinkit/consumerapp/ui/screens/address/map/g;", name = "d",
     parameters = emptyList(), returnType = "V")
 private object LegacyConfirm : Fingerprint(definingClass = LEGACY, name = "Z3",
     parameters = emptyList(), returnType = "V")
@@ -60,7 +60,7 @@ private object AddressPageChildren : Fingerprint(definingClass = ADDRESS_CW, nam
 private object ModernMove : Fingerprint(definingClass = MODERN, name = "g",
     parameters = listOf("Ljava/lang/Double;", "Ljava/lang/Double;", "F"), returnType = "V")
 private object ModernMoveWithAction : Fingerprint(definingClass = MODERN, name = "c",
-    parameters = listOf("Ljava/lang/Double;", "Ljava/lang/Double;", "F", "Lcom/blinkit/droiddex/thermal/a;"), returnType = "F")
+    parameters = listOf("Ljava/lang/Double;", "Ljava/lang/Double;", "F", "Lcom/blinkit/features/remoteconfig/d;"), returnType = "F")
 private object ModernPin : Fingerprint(definingClass = MODERN, name = "setPinMarker",
     parameters = listOf(MARKER), returnType = "V")
 private object ModernListener : Fingerprint(definingClass = MODERN, name = "setDragListener",
@@ -107,13 +107,13 @@ val openStreetMap = patch(
 ) {
     compatibleWith(Compatibility(name = "Blinkit", packageName = "com.grofers.customerapp",
         apkFileType = ApkFileType.APKM, appIconColor = 0xF8CB46,
-        targets = listOf(AppTarget(version = "18.44.0",
-            versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180440), isExperimental = false))))
+        targets = listOf(AppTarget(version = "18.45.1",
+            versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180451), isExperimental = false))))
     extendWith("extensions/extension.mpe")
     execute {
         val view = NativeMapReady.method
         val fragment = CrystalReady.method
-        // Exact classes, method descriptors, flags and registers from build 280180440.
+        // Exact classes, method descriptors, flags and registers from build 280180451.
         check(view.accessFlags == 0x19 && view.implementation?.registerCount == 6)
         check(fragment.accessFlags == 0x11 && fragment.implementation?.registerCount == 7)
         view.addInstructions(0, "invoke-static/range {p0 .. p1}, $BRIDGE->attachView(Ljava/lang/Object;Ljava/lang/Object;)V")
@@ -139,9 +139,9 @@ val openStreetMap = patch(
             .single { it.value.opcode == Opcode.RETURN_VOID }.index
         create.addInstructions(end,
             "invoke-static/range {p0 .. p0}, $BRIDGE->observeLegacy(Ljava/lang/Object;)V")
-        // S3 installs b2 into the actual screen hierarchy; Z2 creates it earlier.
+        // S3 installs b2 into the actual screen hierarchy; Y2 creates it earlier.
         val bind = LegacyMapBind.method
-        check(bind.accessFlags == 0x11 && bind.implementation?.registerCount == 29)
+        check(bind.accessFlags == 0x11 && bind.implementation?.registerCount == 28)
         bind.addInstructions(0, "invoke-static/range {p0 .. p0}, $BRIDGE->rebindLegacy(Ljava/lang/Object;)V")
         // Address selection must not rely on a frozen Google camera. Capture
         // genuine app-selected coordinates; stock movement remains as fallback.
@@ -191,7 +191,7 @@ val openStreetMap = patch(
             "invoke-static/range {p0 .. p1}, $BRIDGE->bindMapData(Ljava/lang/Object;Ljava/lang/Object;)V")
         // MapSnippetData includes a separate draggable marker not present in MapData.
         val snippet = MapSnippetBind.method
-        check(snippet.accessFlags == 1 && snippet.implementation?.registerCount == 52)
+        check(snippet.accessFlags == 1 && snippet.implementation?.registerCount == 51)
         snippet.addInstructions(0,
             "invoke-static/range {p0 .. p1}, $BRIDGE->bindMapSnippet(Ljava/lang/Object;Ljava/lang/Object;)V")
         // CrystalMapFragment creates a view before a Google map may be ready.
@@ -239,7 +239,7 @@ val openStreetMap = patch(
         // Original idle reads the native camera only after the GoogleMap
         // null check. Supply the actual settled OSM camera before that check,
         // keeping the stock listener, drag-end actions and model validation.
-        // In build 280180440 the binding read at code unit 5 follows h==1;
+        // In build 280180451 the binding read at code unit 5 follows h==1;
         // the camera result joins at the IF_EQZ at unit 22.
         val idleImpl = checkNotNull(modernIdle.implementation)
         val idleCode = idleImpl.instructions.toList()

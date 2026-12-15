@@ -33,7 +33,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * OSM basemap adapter for the verified Blinkit 18.44.0 map-ready callbacks.
+ * OSM basemap adapter for the verified Blinkit 18.45.1 map-ready callbacks.
  * Stock map remains the source of truth for gestures, projection, selection,
  * native camera callbacks and application data. Never synthesize an address,
  * order position or success callback.
@@ -155,7 +155,7 @@ public final class OsmMapBridge {
             if(active==null||active.closed)observeLegacy(owner);
         } catch (Exception ignored) { Log.w(TAG, "Invalid native camera target"); }
     }
-    // Exact parent fragment / binding / model fields from build 280180440.
+    // Exact parent fragment / binding / model fields from build 280180451.
     // Read only the initial coordinate and interaction policy, never address text.
     // A response can replace the Java page model without changing its actual
     // delivery location. Keep the painted camera only when the new page's
@@ -987,7 +987,7 @@ public final class OsmMapBridge {
             if (Math.abs(tilt) > 1 || !Double.isFinite(bearing) || !Double.isFinite(zoom)
                     || zoom < 2 || zoom > 24 || (lat == 0 && lon == 0)) return null;
             Object projection = getProjection.invoke(map);
-            Method screen = projection.getClass().getMethod("A", ll.getClass());
+            Method screen = projection.getClass().getMethod("J", ll.getClass());
             Point center = (Point)screen.invoke(projection, ll);
             // Calibrate the MapLibre 512px world scale to Google's actual projection
             // rather than assuming a particular density or Google zoom offset.
@@ -1104,13 +1104,13 @@ public final class OsmMapBridge {
             LegacyState s = legacyState;
             try {
                 if(kind==3&&(directPreview||readOnly(s)||(!directEditor&&map==null)||!s.modernListener))return;
-                Class<?> callback = Class.forName(kind==3?"com.blinkit.commons.ui.ui.customviews.e":"com.blinkit.consumerapp.ui.screens.address.map.h", false, owner.getClass().getClassLoader());
+                Class<?> callback = Class.forName(kind==3?"com.blinkit.commons.ui.ui.customviews.e":"com.blinkit.consumerapp.ui.screens.address.map.g", false, owner.getClass().getClassLoader());
                 java.lang.reflect.Constructor<?> constructor=callback.getDeclaredConstructor(owner.getClass());
                 constructor.setAccessible(true);
                 Object listener = constructor.newInstance(owner);
                 if (idle) {
                     s.dispatching = true;
-                    try { callback.getMethod("c").invoke(listener); }
+                    try { callback.getMethod("d").invoke(listener); }
                     finally { s.dispatching = false; }
                 } else {
                     callback.getMethod("b", int.class).invoke(listener, 1);
@@ -1159,7 +1159,7 @@ public final class OsmMapBridge {
                 Object cam = getCamera.invoke(map);
                 Object ll = field(cam, "a");
                 Object projection = getProjection.invoke(map);
-                Point p = (Point)projection.getClass().getMethod("A", ll.getClass()).invoke(projection, ll);
+                Point p = (Point)projection.getClass().getMethod("J", ll.getClass()).invoke(projection, ll);
                 double x = (double)p.x / frame.getWidth(), y = (double)p.y / frame.getHeight();
                 if (x >= .05 && x <= .95 && y >= .05 && y <= .95) { pinX=x; pinY=y; }
             } catch (Exception ignored) {}

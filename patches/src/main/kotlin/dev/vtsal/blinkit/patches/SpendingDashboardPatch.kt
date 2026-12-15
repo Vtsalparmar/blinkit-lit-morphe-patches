@@ -21,7 +21,7 @@ private const val INSIGHTS_EXT = "Ldev/vtsal/blinkit/extension/InsightsNavigatio
 
 private object InsightsBind : Fingerprint(definingClass = INSIGHTS_BAR, name = "f", returnType = "V",
     parameters = listOf("Landroidx/fragment/app/FragmentActivity;", INSIGHTS_CONFIG,
-        "Lcom/blinkit/consumerapp/ui/bottomnavbar/j;"))
+        "Lcom/blinkit/consumerapp/ui/bottomnavbar/k;"))
 private object InsightsNativeClick : Fingerprint(definingClass = INSIGHTS_BAR, name = "e", returnType = "V",
     parameters = listOf(INSIGHTS_BAR,"Landroid/content/Context;",
         "Lcom/blinkit/quickdelivery/config/models/PrimaryConfigData\$BottomNavBarData\$TabData;","Z","I"))
@@ -38,10 +38,10 @@ private object InsightsIntercept : Fingerprint(definingClass = INSIGHTS_BAR, nam
 private const val REQUEST_TYPE = "Lcom/blinkit/commons/core/loadingoverlays/ApiRequestType;"
 private const val HISTORY_VM = "Lcom/blinkit/commonwidgetized/compose/screens/viewmodel/ComposeCwViewModel;"
 private const val LEGACY_VM = "Lcom/blinkit/commonwidgetized/ui/ui/viewmodel/CwViewModel;"
-private object ComposeHistoryResponse : Fingerprint(definingClass = HISTORY_VM, name = "Fz",
-    parameters = listOf("Ljava/lang/Object;", REQUEST_TYPE, "Lkotlin/coroutines/d;"), returnType = "Ljava/lang/Object;")
-private object LegacyHistoryResponse : Fingerprint(definingClass = LEGACY_VM, name = "Fz",
-    parameters = listOf("Ljava/lang/Object;", REQUEST_TYPE, "Lkotlin/coroutines/d;"), returnType = "Ljava/lang/Object;")
+private object ComposeHistoryResponse : Fingerprint(definingClass = HISTORY_VM, name = "Ez",
+    parameters = listOf("Ljava/lang/Object;", REQUEST_TYPE, "Lkotlin/coroutines/e;"), returnType = "Ljava/lang/Object;")
+private object LegacyHistoryResponse : Fingerprint(definingClass = LEGACY_VM, name = "Ez",
+    parameters = listOf("Ljava/lang/Object;", REQUEST_TYPE, "Lkotlin/coroutines/e;"), returnType = "Ljava/lang/Object;")
 
 @Suppress("unused")
 val spendingDashboard = patch(
@@ -51,8 +51,8 @@ val spendingDashboard = patch(
 ) {
     compatibleWith(Compatibility(name = "Blinkit", packageName = "com.grofers.customerapp",
         apkFileType = ApkFileType.APKM, appIconColor = 0xF8CB46,
-        targets = listOf(AppTarget(version = "18.44.0",
-            versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180440), isExperimental = false))))
+        targets = listOf(AppTarget(version = "18.45.1",
+            versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180451), isExperimental = false))))
     dependsOn(hideDistrictShortcut)
     extendWith("extensions/extension.mpe")
     execute {

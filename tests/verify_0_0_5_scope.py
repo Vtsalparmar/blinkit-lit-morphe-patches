@@ -8,6 +8,13 @@ allowed={ext+x for x in ("OsmMapBridge.java","OsmGeometry.java","OsmReviewDiagno
 allowed|={ext+x for x in ("OsmRouteCamera.java","NativeHistorySync.java","HistorySyncPolicy.java",
                            "HistoryCache.java","SpendingDashboardActivity.java","SpendingLedger.java")}
 allowed|={patch+"MapsRecoveryPatch.kt",patch+"MapsManifestPolicy.kt","patches/src/main/resources/blinkit/osm/map.js","patches/build.gradle.kts"}
+# 18.45.1 moved obfuscated method and class names across all patch targets.
+allowed|={patch+x+".kt" for x in ("BrandingPatches","ComfortPatches","DistrictShortcutPatch",
+    "ExperiencePatches","LiveCartValuePatch","OptionalUpdatePatch","OrderHistoryPatch",
+    "PrivacyPatches","SpendingDashboardPatch","SystemAppearancePatch")}
+allowed|={ext+x+".java" for x in ("HistorySearchHints","InsightsNavigation","LiveCartValue",
+    "LocalCartStrip","OrderCardReader","OrderHistoryNavigation","ProfileIconPicker",
+    "ProfileSettingsEntry","SpendingHistoryCapture")}
 changed=set(subprocess.check_output(["git","diff","--name-only",BASE,"HEAD","--","patches","extensions"],text=True).splitlines())
 assert changed<=allowed, changed-allowed
 def original(path):

@@ -74,14 +74,18 @@ console.log('Independent camera and visibility/recovery contracts passed (mock r
 // The fixed review must not require a native pin or the selection() API.
 // A fresh passive renderer receives the actual marker before style load.
 const reviewWindow={innerWidth:400,innerHeight:800};
-const attr={style:{}};
+const attr={style:{}}, reviewPin={style:{},hidden:true}, reviewNote={hidden:true};
 const overlay={children:[],replaceChildren(){this.children=[];},appendChild(e){this.children.push(e);}};
-vm.runInNewContext(fs.readFileSync('patches/src/main/resources/blinkit/osm/map.js','utf8'),{window:reviewWindow,document:{getElementById:id=>id==='review-label-fallback'?overlay:attr,createElement:()=>({style:{}})},maplibregl:{Map:MockMap,Marker:MockMarker}});
+vm.runInNewContext(fs.readFileSync('patches/src/main/resources/blinkit/osm/map.js','utf8'),{window:reviewWindow,document:{getElementById:id=>id==='review-label-fallback'?overlay:id==='selection-pin'?reviewPin:id==='review-browse-note'?reviewNote:attr,createElement:()=>({style:{}})},maplibregl:{Map:MockMap,Marker:MockMarker}});
 const review=reviewWindow.vtsMap;
 review.camera({center:[73,23],zoom:17,bearing:0,x:.5,y:.5,preview:true,interactive:true});
 review.features({markers:[[73,23]],lines:[]});
 assert.equal(instance.options.interactive,true);
-assert.equal(marker.options.draggable,false);
+assert.equal(marker,undefined);
+assert.equal(reviewPin.hidden,false);
+assert.equal(reviewPin.style.left,'50%');
+assert.equal(reviewPin.style.top,'50%');
+assert.equal(reviewNote.hidden,false);
 assert.equal(review.selection({x:.5,y:.5,locked:true}),null);
 assert.equal(attr.style.top,'4px');
 assert.equal(review.ready(),false);
@@ -89,7 +93,7 @@ instance.addSource('openmaptiles',{data:null});
 instance.tileFeatures={
  transportation_name:[{properties:{'name:en':'',name:'Local street'}},{properties:{ref:'SH1'}}],
  place:[{properties:{'name:en':'',name:'Local area'},geometry:{type:'Point',coordinates:[170,180]}}],
- poi:[{properties:{'name_en':'',name:'Local shop'},geometry:{type:'Point',coordinates:[180,300]}},{properties:{class:'hospital'},geometry:{type:'Point',coordinates:[180,400]}},{properties:{class:'unknown'},geometry:{type:'Point',coordinates:[180,500]}}],
+ poi:[{properties:{'name_en':'',name:'Local shop'},geometry:{type:'Point',coordinates:[180,300]}},{properties:{class:'hospital'},geometry:{type:'Point',coordinates:[180,520]}},{properties:{class:'unknown'},geometry:{type:'Point',coordinates:[180,500]}}],
  housenumber:[{properties:{housenumber:12}}]
 };
 instance.callbacks.load();
@@ -107,7 +111,9 @@ assert.ok(instance.getLayer('vts-review-houses'));
 assert.ok(instance.getLayer('vts-review-water'));
 instance.callbacks.error();
 assert.equal(review.reviewStats().errors,1);
-assert.equal(marker.point.join(','),'73,23');
+assert.equal(reviewPin.style.left,'50%');
+assert.equal(reviewPin.style.top,'50%');
+assert.equal(marker,undefined);
 assert.ok(instance.getLayer('vts-review-roads'));
 assert.ok(instance.getLayer('vts-review-places'));
 assert.ok(instance.getLayer('vts-review-pois'));
@@ -118,7 +124,9 @@ assert.equal(review.browsing(),true);
 review.resizePreview();
 reviewWindow.innerWidth=420;review.resizePreview();
 assert.equal(instance.getCenter().join(','),'73.01,23.01');
-assert.equal(marker.point.join(','),'73,23');
+assert.equal(reviewPin.style.left,'50%');
+assert.equal(reviewPin.style.top,'50%');
+assert.equal(marker,undefined);
 assert.equal(review.selection({x:.5,y:.5,locked:false}),null);
 review.resetPreview();
 assert.equal(instance.getCenter().join(','),'73,23');
@@ -126,8 +134,12 @@ assert.equal(instance.getZoom(),17);
 review.camera({center:[74,24],zoom:17,bearing:0,x:.5,y:.5,preview:true,interactive:true});
 review.features({markers:[[74,24]],lines:[]});
 assert.equal(instance.getCenter().join(','),'74,24');
-assert.equal(marker.point.join(','),'74,24');
-console.log('Review browsing, fixed pin, labels, recenter and address-switch contracts passed (mock renderer)');
+assert.equal(reviewPin.style.left,'50%');
+assert.equal(reviewPin.style.top,'50%');
+assert.equal(marker,undefined);
+assert.equal(instance.getSource('vts-data').data.features.length,0);
+assert.equal(review.selection({x:.5,y:.5,locked:false}),null);
+console.log('Review stationary screen pin, browsing, labels, recenter and address-switch contracts passed (mock renderer)');
 
 // Saved address editor: map movement changes the coordinate under a fixed
 // screen-space pin. The preview geographic marker must never be used here.

@@ -212,6 +212,9 @@ public final class OsmMapBridge {
                     float zoom=(float)number(field(model,"zoomLevel"));
                     if(old!=model && s.target && explicit!=null && samePageTarget(s,explicit[0],explicit[1])){
                         resetEditBinding(s);
+                        // The old config marker must not override the matching
+                        // explicit coordinate while the new config is arriving.
+                        s.markerLat=Double.NaN;s.markerLon=Double.NaN;
                     }else if(old!=null && old!=model){
                         // A new page model must not inherit another saved pin.
                         s.target=false;s.chosen=false;s.pending=true;s.announced=false;s.serial++;

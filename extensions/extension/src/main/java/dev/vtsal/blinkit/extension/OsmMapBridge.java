@@ -787,6 +787,7 @@ public final class OsmMapBridge {
 
         boolean closed, loaded, pending, warned, visible;
         int reloads, evaluation;
+        boolean recoveryBlocked;
         long pendingSince, lastHealthy=android.os.SystemClock.uptimeMillis(), lastModeCheck, nextReload, healthySince;
         boolean recovering;
         View hiddenShimmer;
@@ -831,8 +832,19 @@ public final class OsmMapBridge {
             status.setBackgroundColor(0xE8333333);
             status.setPadding(10, 5, 10, 5);
             status.setVisibility(View.GONE);
-            status.setClickable(false);
-            status.setFocusable(false);
+            status.setText("Map unavailable. Tap to retry.");
+            status.setOnClickListener(v->{
+                if(closed||!frame.isShown()||(legacyState!=null&&legacyState.touching))return;
+                // Explicit retry discards an interrupted, uncommitted gesture.
+                // The next genuine selection must be made by the user.
+                if(legacyState!=null&&kind==3&&legacyState.selectionGate.pending()){
+                    legacyState.selectionGate.cancel();
+                    legacyState.announced=false;legacyState.pending=true;
+                    legacyState.gestureEpoch++;
+                }
+                nextReload=0;reload();
+            });
+            status.setFocusable(true);
         }
 
         @SuppressLint("SetJavaScriptEnabled")
@@ -934,9 +946,12 @@ public final class OsmMapBridge {
         }
         void reload() {
             long now=android.os.SystemClock.uptimeMillis();
-            if(closed||recovering||!frame.isShown()||frame.getWindowVisibility()!=View.VISIBLE||now<nextReload)return;
-            // Never reset an in-flight address selection just to retry tiles.
-            if(legacyState!=null&&(legacyState.touching||legacyState.selectionGate.pending()))return;
+            if(closed||recovering||!frame.isShown()||frame.getWindowVisibility()!=View.VISIBLE)return;
+            // Automatic retries do not reset an in-flight selection.
+            if(now<nextReload||(legacyState!=null&&(legacyState.touching||legacyState.selectionGate.pending()))){
+                recoveryBlocked=true;return;
+            }
+            recoveryBlocked=false;
             reloads++;nextReload=now+OsmGeometry.recoveryDelay(reloads);healthySince=0;
             recovering=true;loaded=false;pending=false;evaluation++;
             sentSerial=-1;seenRevision=-1;lastCamera="";lastFeatures="";
@@ -1435,9 +1450,15 @@ public final class OsmMapBridge {
                 if(top!=web&&top!=status){web.bringToFront();status.bringToFront();}
             }
             // Visible, non-sensitive test diagnostic only after a prolonged failure.
-            boolean showFailure = !visible && frame.isShown() &&
-                android.os.SystemClock.uptimeMillis() - started >= 10000;
-            status.setText("Map unavailable. Check your connection.");
+            boolean interruptedSelection=legacyState!=null&&legacyState.selectionGate.pending()&&!legacyState.touching;
+            boolean stalled=nowTick-lastHealthy>25000;
+            if(!stalled&&visible)recoveryBlocked=false;
+            boolean showFailure = frame.isShown()&&((!visible&&nowTick-started>=10000)||
+                (stalled&&(recoveryBlocked||interruptedSelection)));
+            if(showFailure){
+                String label=interruptedSelection?"Map unavailable. Tap to retry, then select the pin again.":"Map unavailable. Tap to retry.";
+                if(!label.contentEquals(status.getText()))status.setText(label);
+            }
             status.setVisibility(showFailure ? View.VISIBLE : View.GONE);
             frame.postDelayed(this, legacyState==null?(visible?350:500):180);
         }

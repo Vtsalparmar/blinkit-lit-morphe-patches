@@ -627,6 +627,7 @@ public final class OsmMapBridge {
                 }
                 watch(frame,owner,current,kind);
                 if (!frame.isAttachedToWindow()) return;
+                if(kind>=2)OsmReviewDiagnostics.showFor(frame);
                 if (frame.getWidth() == 0 || frame.getHeight() == 0) {
                     if (attempt < 40) schedule(owner, map, kind, attempt + 1);
                     else Log.w(TAG, "Native map container unavailable");
@@ -700,6 +701,23 @@ public final class OsmMapBridge {
             if (ADDRESS_VIEW.equals(p.getClass().getName())) return true;
         }
         return false;
+    }
+    // MarkerType is the original APK enum. Never infer the rider from
+    // marker order, route geometry, colour or the user's location.
+    private static boolean isRider(Object data) {
+        Object type=optionalField(data,"type");
+        return type instanceof Enum<?> && "RIDER".equals(((Enum<?>)type).name());
+    }
+    private static void appendTyped(JSONArray list,JSONArray riders,Object data) throws Exception {
+        JSONArray point=marker(data);
+        if(point==null)return;
+        if(isRider(data)){
+            for(int i=0;i<riders.length();i++){
+                JSONArray old=riders.getJSONArray(i);
+                if(OsmGeometry.sameCoordinate(old.getDouble(1),old.getDouble(0),point.getDouble(1),point.getDouble(0)))return;
+            }
+            if(riders.length()<128)riders.put(point);
+        }else append(list,point);
     }
     private static void append(JSONArray list, JSONArray point) {
         if (point != null && list.length() < 128) list.put(point);
@@ -885,6 +903,24 @@ public final class OsmMapBridge {
                         if (TILE_HOST.equals(u.getHost())) return null;
                         if (!"blinkit-map.invalid".equals(u.getHost())) return blocked();
                         String path = u.getPath();
+                        if("/rider.png".equals(path)&&legacyState==null){
+                            // Use Blinkit's own packaged vector drawable, loaded
+                            // only when a verified rider marker is displayed.
+                            try{
+                                android.content.Context ctx=frame.getContext();
+                                int id=ctx.getResources().getIdentifier("crystal_rider","drawable",ctx.getPackageName());
+                                if(id==0)return blocked();
+                                android.graphics.drawable.Drawable icon=ctx.getDrawable(id);
+                                if(icon==null)return blocked();
+                                android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(144,144,android.graphics.Bitmap.Config.ARGB_8888);
+                                try{
+                                    icon.setBounds(0,0,144,144);icon.draw(new android.graphics.Canvas(bmp));
+                                    java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+                                    if(!bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,100,bytes))return blocked();
+                                    return new WebResourceResponse("image/png",null,new ByteArrayInputStream(bytes.toByteArray()));
+                                }finally{bmp.recycle();}
+                            }catch(RuntimeException|LinkageError ignored){return blocked();}
+                        }
                         String mime;
                         if ("/index.html".equals(path)) mime = "text/html";
                         else if ("/map.js".equals(path) || "/maplibre-gl.js".equals(path)) mime = "application/javascript";
@@ -1012,8 +1048,14 @@ public final class OsmMapBridge {
             JSONArray markers=features.optJSONArray("markers"),lines=features.optJSONArray("lines");
             if(markers==null || lines==null)return null;
             JSONArray points=new JSONArray();
+            JSONArray rider=features.optJSONArray("rider");
+            boolean tracking=rider!=null&&rider.length()==2;
             for(int i=0;i<markers.length();i++)points.put(markers.getJSONArray(i));
-            for(int i=0;i<lines.length();i++){
+            if(tracking)points.put(rider);
+            // Fit current live endpoints instead of repeatedly fitting an old
+            // route whose bounds may never change as the rider moves.
+            // Keep the full original route drawn; only its framing changes.
+            for(int i=0;!tracking&&i<lines.length();i++){
                 JSONArray line=lines.getJSONArray(i);
                 for(int j=0;j<line.length()&&points.length()<10000;j++)points.put(line.getJSONArray(j));
             }
@@ -1037,20 +1079,37 @@ public final class OsmMapBridge {
             double lon=OsmGeometry.wrapLongitude((minX+maxX)*180);
             double lat=Math.toDegrees(2*Math.atan(Math.exp((minY+maxY)*Math.PI))-Math.PI/2);
             if(!actual(lat,lon)||!Double.isFinite(zoom)||zoom<0)return null;
-            return new JSONObject().put("center",coordinate(lat,lon)).put("zoom",zoom)
+            JSONObject camera=new JSONObject().put("center",coordinate(lat,lon)).put("zoom",zoom)
                 .put("bearing",0).put("x",.5).put("y",.5)
                 .put("width",frame.getWidth()).put("height",frame.getHeight());
+            if(tracking){
+                ModelBinding binding=kind==0?MODELS.get(owner):null;
+                Object model=kind==0?(binding==null?optionalField(owner,"X0"):binding.data):null;
+                camera.put("tracking",true).put("follow",!Boolean.TRUE.equals(optionalField(model,"disableMapRecentering")));
+            }
+            return camera;
         }
 
         private JSONObject features() throws Exception {
-            JSONArray markers = new JSONArray(), lines = new JSONArray();
+            JSONArray markers = new JSONArray(), lines = new JSONArray(), riders=new JSONArray();
             if (kind == 1) {
                 for (String name : new String[]{"Z","Q0","R0","S0","T0"}) {
-                    append(markers, marker(optionalField(owner, name)));
+                    appendTyped(markers,riders,optionalField(owner,name));
                 }
                 for (String name : new String[]{"x","y","X","Y"}) {
                     Object m = optionalField(owner, name);
-                    if (m != null) try { append(markers, coordinate(call(m, "a"))); } catch (Exception ignored) {}
+                    // X is the native counterpart of Crystal's S0 marker.
+                    // Do not draw its duplicate point when S0 is a typed rider.
+                    if("X".equals(name)&&isRider(optionalField(owner,"S0")))continue;
+                    if (m != null) try {
+                        JSONArray point=coordinate(call(m,"a"));
+                        boolean duplicate=false;
+                        if(point!=null)for(int i=0;i<riders.length();i++){
+                            JSONArray p=riders.getJSONArray(i);
+                            if(OsmGeometry.sameCoordinate(p.getDouble(1),p.getDouble(0),point.getDouble(1),point.getDouble(0)))duplicate=true;
+                        }
+                        if(!duplicate)append(markers,point);
+                    } catch (Exception ignored) {}
                 }
                 for (String name : new String[]{"X0","Y0","Z0"}) {
                     JSONArray line = nativeLine(optionalField(owner, name));
@@ -1063,14 +1122,14 @@ public final class OsmMapBridge {
             } else if (kind == 0 && !addressScreen(frame)) {
                 ModelBinding binding=MODELS.get(owner);
                 Object data = binding==null?optionalField(owner,"X0"):binding.data;
-                if(binding!=null)append(markers,marker(binding.extra));
+                if(binding!=null)appendTyped(markers,riders,binding.extra);
                 Object list = optionalField(data, "markers");
                 if (list instanceof List<?>) {
-                    for (Object m : (List<?>) list) append(markers, marker(m));
+                    for (Object m : (List<?>) list) appendTyped(markers,riders,m);
                 }
                 Object expanded=optionalField(data,"expandedMarkers");
                 if(Boolean.TRUE.equals(optionalField(data,"isExpanded")) && expanded instanceof List<?>)
-                    for(Object m:(List<?>)expanded)append(markers,marker(m));
+                    for(Object m:(List<?>)expanded)appendTyped(markers,riders,m);
                 Object paths = optionalField(data, "paths");
                 if (paths instanceof List<?>) for (Object path : (List<?>)paths) {
                     if (lines.length() >= 32) break;
@@ -1078,7 +1137,12 @@ public final class OsmMapBridge {
                     if (line != null) lines.put(line);
                 }
             }
-            return new JSONObject().put("markers", markers).put("lines", lines);
+            JSONObject result=new JSONObject();
+            // Conflicting rider models are ambiguous: keep ordinary markers
+            // rather than selecting an arbitrary delivery person's position.
+            if(riders.length()==1)result.put("rider",riders.getJSONArray(0));
+            else for(int i=0;i<riders.length();i++)append(markers,riders.getJSONArray(i));
+            return result.put("markers",markers).put("lines",lines);
         }
 
         boolean lockedLegacy() {

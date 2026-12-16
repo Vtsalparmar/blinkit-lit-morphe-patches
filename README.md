@@ -4,7 +4,6 @@
 
 # Blinkit Lit Community Patches
 
-<a href="https://github.com/Vtsalparmar/blinkit-lit-morphe-patches/actions"><img src=".github/assets/add-to-morphe.svg" width="200" alt="Test builds — import MPP locally"></a>
 <a href="https://github.com/Vtsalparmar/blinkit-lit-morphe-patches/actions"><img src=".github/assets/download-release.svg" width="200" alt="Download patches"></a>
 <a href="https://t.me/vtspatches"><img src=".github/assets/join-telegram.svg" width="200" alt="Join Telegram"></a>
 
@@ -44,8 +43,8 @@
 
 | 01 | 02 | 03 |
 | :---: | :---: | :---: |
-| [Get Morphe](https://github.com/MorpheApp/morphe-manager/releases) | [Add source](https://morphe.software/add-source?github=Vtsalparmar/blinkit-lit-morphe-patches&amp;app=com.grofers.customerapp.lit) | Patch & install |
-| Install Manager | Choose Blinkit Lit | Use your original APK |
+| [Get Morphe](https://github.com/MorpheApp/morphe-manager/releases) | [Download test MPP](https://github.com/Vtsalparmar/blinkit-lit-morphe-patches/actions) | Patch & install |
+| Install Manager | Import MPP locally | Use your original Lit APK |
 
 [Full installation guide →](docs/user-guide.md#install)
 

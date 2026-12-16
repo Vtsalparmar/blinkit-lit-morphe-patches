@@ -4,7 +4,7 @@
 
 # Blinkit Lit Community Patches
 
-<a href="https://github.com/Vtsalparmar/blinkit-lit-morphe-patches/actions"><img src=".github/assets/download-release.svg" width="200" alt="Download patches"></a>
+<a href="https://github.com/Vtsalparmar/blinkit-lit-morphe-patches/releases/latest"><img src=".github/assets/download-release.svg" width="200" alt="Download patches"></a>
 <a href="https://t.me/vtspatches"><img src=".github/assets/join-telegram.svg" width="200" alt="Join Telegram"></a>
 
 </div>
@@ -43,8 +43,8 @@
 
 | 01 | 02 | 03 |
 | :---: | :---: | :---: |
-| [Get Morphe](https://github.com/MorpheApp/morphe-manager/releases) | [Download test MPP](https://github.com/Vtsalparmar/blinkit-lit-morphe-patches/actions) | Patch & install |
-| Install Manager | Import MPP locally | Use your original Lit APK |
+| [Get Morphe](https://github.com/MorpheApp/morphe-manager/releases) | [Add source](https://morphe.software/add-source?github=Vtsalparmar/blinkit-lit-morphe-patches&app=com.grofers.customerapp.lit) | Patch & install |
+| Install Manager | Choose Blinkit Lit | Use your original Lit APK |
 
 [Full installation guide →](docs/user-guide.md#install)
 
@@ -56,15 +56,17 @@ Use the supported build (280180430). [Compatibility & installation notes](docs/u
 
 ## Patches
 
-The Lit test bundle is not yet published as a stable Morphe source.
-
 [**Explore the complete patch collection →**](PATCHES.md)
 
 <details>
 <summary>Release & patch metadata</summary>
 
 <!-- PATCHES_START -->
-15 patches · Blinkit Lit 18.43.0 · Device validation pending.
+> **[v0.0.5](https://github.com/Vtsalparmar/blinkit-lit-morphe-patches/releases/tag/v0.0.5)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**15 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+
+| # | App | Patches | Version | Package |
+|---|---|---|---|---|
+| 1 | [**Blinkit Lit**](PATCHES.md#blinkit-lit-comgroferscustomerapplit) | 15 | `18.43.0` | [`com.grofers.customerapp.lit`](https://play.google.com/store/apps/details?id=com.grofers.customerapp.lit) |
 <!-- PATCHES_END -->
 
 </details>

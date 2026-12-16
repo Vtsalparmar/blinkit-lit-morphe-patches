@@ -5,9 +5,9 @@
 ## Install
 
 1. Install [Morphe Manager](https://github.com/MorpheApp/morphe-manager/releases).
-2. Download the Lit MPP from a successful [CI build](https://github.com/Vtsalparmar/blinkit-lit-morphe-patches/actions), then import it as a local patch source. The online source will be available after stable publication.
+2. Download the Lit MPP from a successful [CI build](https://github.com/Vtsalparmar/blinkit-lit-morphe-patches/actions), then import it as a local patch source. You can also add the online source: https://github.com/Vtsalparmar/blinkit-lit-morphe-patches.
 3. Select Blinkit Lit and supply your own original supported ARM64-v8a APK.
-4. Select patches, patch and install. All 15 patches in the Lit candidate are selected by default. Stable publication requires device validation.
+4. Select patches, patch and install. All 15 patches in v0.0.5 are selected by default.
 5. Open Profile → Patches Settings to manage supported controls.
 
 After stable publication you can also import the MPP from [Releases](https://github.com/Vtsalparmar/blinkit-lit-morphe-patches/releases) as a local patch source. MPP is not an APK.

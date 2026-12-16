@@ -1,6 +1,12 @@
-# Blinkit Lit patches
+# Patches
 
-Test candidate 0.0.5 · Blinkit Lit 18.43.0 · All 15 selected by default.
+> Generated from `patches-list.json` — **v0.0.5** (`main`) · **15 patches** across **1 app** · back to [README](README.md)
+
+---
+
+## Blinkit Lit (com.grofers.customerapp.lit)
+
+**Supported versions:** `18.43.0`
 
 | Patch | Details |
 |---|---|
@@ -19,3 +25,5 @@ Test candidate 0.0.5 · Blinkit Lit 18.43.0 · All 15 selected by default.
 | **Reduce app haptic feedback** | Reduces vibrations from app feedback. |
 | **Reduce nonessential analytics** | Reduces selected AppsFlyer analytics events. |
 | **AppsFlyer advertising identifier opt-out** | Requests advertising identifier opt-out from AppsFlyer. |
+
+---

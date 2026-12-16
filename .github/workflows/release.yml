@@ -131,7 +131,7 @@ jobs:
           retention-days: 14
   publish:
     needs: build
-    if: github.repository == 'Vtsalparmar/blinkit-lit-morphe-patches' && github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
+    if: github.repository == 'Vtsalparmar/blinkit-lit-morphe-patches' && ((github.event_name == 'workflow_dispatch' && inputs.publish == true) || (github.event_name == 'push' && github.event.head_commit.message == 'release: approve Blinkit Lit v0.0.5 stable')) && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

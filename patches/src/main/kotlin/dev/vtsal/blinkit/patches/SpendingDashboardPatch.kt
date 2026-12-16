@@ -83,10 +83,8 @@ val spendingDashboard = patch(
             nop
         """.trimIndent())
         // activity_home.xml places the actual white selection indicator in a
-        // separate BottomNavBarIndicator View. Its onDraw builds the stock
-        // path then draws it using Canvas.drawPath. Replace this one typed
-        // call, preserving the exact original registers and instruction size.
-        // No hooks at entry/return and no modifications to BottomNavBar.onDraw.
+        // separate BottomNavBarIndicator View. Pass the drawing view directly
+        // so the extension can scope the shift to the current bar.
         val draw = InsightsDraw.method
         check(draw.accessFlags == 17 && draw.implementation?.registerCount == 13)
         val drawImpl = checkNotNull(draw.implementation)
@@ -107,12 +105,20 @@ val spendingDashboard = patch(
         val paintMethod = (drawCode[indicatorIndex-2] as? ReferenceInstruction)?.reference as? MethodReference
         check(paintMethod?.definingClass == "Lcom/blinkit/consumerapp/ui/bottomnavbar/indicators/c;" &&
             paintMethod.name == "d" && paintMethod.returnType == "Landroid/graphics/Paint;")
+        // The stock tail reuses p0 (v11) for the paint. Save the view after
+        // the path loop, where v9 is dead through the final return.
+        val paintOwnerIndex = indicatorIndex - 4
+        val paintOwner = drawCode[paintOwnerIndex] as FiveRegisterInstruction
+        val paintOwnerMethod = (paintOwner as ReferenceInstruction).reference as MethodReference
+        check(paintOwner.opcode == Opcode.INVOKE_DIRECT && paintOwner.registerCount == 1 &&
+            paintOwner.registerC == 11 && paintOwnerMethod.definingClass == INSIGHTS_INDICATOR &&
+            paintOwnerMethod.name == "getIndicator")
         drawImpl.replaceInstruction(indicatorIndex, BuilderInstruction35c(
-            Opcode.INVOKE_STATIC, call.registerCount, call.registerC, call.registerD,
-            call.registerE, call.registerF, call.registerG,
+            Opcode.INVOKE_STATIC, 4, 9, call.registerC, call.registerD, call.registerE, 0,
             ImmutableMethodReference(INSIGHTS_EXT, "drawNativeIndicator",
-                listOf("Landroid/graphics/Canvas;", "Landroid/graphics/Path;", "Landroid/graphics/Paint;"), "V")
+                listOf("Landroid/view/View;", "Landroid/graphics/Canvas;", "Landroid/graphics/Path;", "Landroid/graphics/Paint;"), "V")
         ))
+        draw.addInstructions(paintOwnerIndex, "move-object v9, p0")
         val collapse = InsightsCollapse.method
         check(collapse.accessFlags == 17 && collapse.implementation?.registerCount == 14)
         val collapseCode = checkNotNull(collapse.implementation).instructions.toList()

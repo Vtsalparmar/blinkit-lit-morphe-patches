@@ -31,14 +31,13 @@ assert 'indicators/BottomNavBarIndicator;' in patch
 assert 'definingClass = INSIGHTS_INDICATOR, name = "onDraw"' in patch
 assert 'ref.name == "drawPath"' in patch
 assert "beforeDraw" not in patch and "afterDraw" not in patch
-assert "draw.addInstructions" not in patch
+assert 'draw.addInstructions(paintOwnerIndex, "move-object v9, p0")' in patch
 assert "drawImpl.replaceInstruction(indicatorIndex, BuilderInstruction35c(" in patch
 assert "listOf(12, 0, 11)" in patch
-assert "Opcode.INVOKE_STATIC, call.registerCount, call.registerC, call.registerD" in patch
-assert "call.registerE, call.registerF, call.registerG" in patch
-assert "drawNativeIndicator" in nav and "path!=s.nativePath" in nav
-assert "canvas.translate(dx,0f)" in nav and "canvas.restoreToCount(save)" in nav
-assert "findIndicator(bar)" in nav and 'getDeclaredMethod("getIndicator")' in nav
+assert "Opcode.INVOKE_STATIC, 4, 9, call.registerC, call.registerD, call.registerE, 0" in patch
+assert 'indicator != session.indicatorView' in nav and 'pathField' not in nav
+assert "canvas.translate(offset, 0f)" in nav and "canvas.restoreToCount(save)" in nav
+assert 'getIdentifier("bottom_nav_bar_indicator", "id"' in nav
 assert "invalidateIndicator()" in nav
 assert "drawRoundRect" not in patch
 assert "animateClose" in nav and "ValueAnimator.areAnimatorsEnabled()" in nav

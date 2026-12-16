@@ -1,0 +1,154 @@
+name: Blinkit Lit CI & release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish Lit 0.0.5 only after device validation
+        type: boolean
+        default: false
+concurrency:
+  group: blinkit-release-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+  packages: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify imported address flow and Lit 18.43.0 change scope
+        run: python3 tests/verify_0_0_5_scope.py
+      - name: Test OSM geometry and JavaScript syntax
+        run: |
+          mkdir -p /tmp/osm-test
+          javac -d /tmp/osm-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/OsmGeometry.java tests/OsmGeometryTest.java
+          java -cp /tmp/osm-test OsmGeometryTest
+          node --check patches/src/main/resources/blinkit/osm/map.js
+          node tests/osm-camera.test.js
+      - name: Bundle pinned MapLibre assets
+        run: bash scripts/prepare-osm-assets.sh
+      - name: Verify bundled map coordinate accuracy
+        run: node tests/osm-coordinate-accuracy.test.js
+      - name: Test scoped order history hint policy
+        run: |
+          mkdir -p /tmp/blinkit-hint-test
+          javac -d /tmp/blinkit-hint-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/HistoryHintPolicy.java tests/HistoryHintPolicyTest.java
+          java -cp /tmp/blinkit-hint-test HistoryHintPolicyTest
+      - name: Test live cart label and monetary formatting
+        run: |
+          mkdir -p /tmp/blinkit-cart-test
+          javac -d /tmp/blinkit-cart-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/CartValuePolicy.java tests/CartValuePolicyTest.java
+          java -cp /tmp/blinkit-cart-test CartValuePolicyTest
+      - name: Test spending ledger
+        run: |
+          mkdir -p /tmp/blinkit-spending-test
+          javac -d /tmp/blinkit-spending-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingLedger.java tests/SpendingLedgerTest.java
+          java -cp /tmp/blinkit-spending-test SpendingLedgerTest
+      - name: Test automatic history sync policy
+        run: |
+          mkdir -p /tmp/blinkit-sync-test
+          javac -d /tmp/blinkit-sync-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/HistorySyncPolicy.java tests/HistorySyncPolicyTest.java
+          java -cp /tmp/blinkit-sync-test HistorySyncPolicyTest
+      - name: Test history failure privacy
+        run: |
+          mkdir -p /tmp/blinkit-failure-test
+          javac -d /tmp/blinkit-failure-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/HistoryFailure.java tests/retrofit2/HttpException.java tests/HistoryFailureTest.java
+          java -cp /tmp/blinkit-failure-test HistoryFailureTest
+      - name: Test scoped order card extraction
+        run: |
+          mkdir -p /tmp/blinkit-order-card-test
+          javac -d /tmp/blinkit-order-card-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingLedger.java extensions/extension/src/main/java/dev/vtsal/blinkit/extension/OrderCardPolicy.java extensions/extension/src/main/java/dev/vtsal/blinkit/extension/OrderCardReader.java tests/OrderCardPolicyTest.java
+          java -cp /tmp/blinkit-order-card-test OrderCardPolicyTest
+          javac -cp /tmp/blinkit-order-card-test -d /tmp/blinkit-order-card-test $(find tests/order-card-fixtures -name '*.java') tests/OrderCardReaderTest.java
+          java -cp /tmp/blinkit-order-card-test dev.vtsal.blinkit.extension.OrderCardReaderTest
+      - name: Test dashboard presentation and month comparison
+        run: |
+          mkdir -p /tmp/blinkit-spending-presentation
+          javac -d /tmp/blinkit-spending-presentation extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingLedger.java extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingPresentation.java tests/SpendingPresentationTest.java
+          java -cp /tmp/blinkit-spending-presentation SpendingPresentationTest
+      - name: Test spending calendar
+        run: |
+          mkdir -p /tmp/blinkit-calendar-test
+          javac -d /tmp/blinkit-calendar-test extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingLedger.java extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingCalendar.java tests/SpendingCalendarTest.java
+          java -cp /tmp/blinkit-calendar-test SpendingCalendarTest
+      - name: Test shopping habits
+        run: |
+          mkdir -p /tmp/blinkit-shopping-habits
+          javac -d /tmp/blinkit-shopping-habits extensions/extension/src/main/java/dev/vtsal/blinkit/extension/SpendingLedger.java extensions/extension/src/main/java/dev/vtsal/blinkit/extension/ShoppingHabits.java tests/ShoppingHabitsTest.java
+          java -cp /tmp/blinkit-shopping-habits ShoppingHabitsTest
+      - name: Verify Insights integration source contracts
+        run: python3 tests/verify_insights_integration.py
+      - name: Verify cart glow drawing scope
+        run: python3 tests/verify_cart_glow.py
+      - name: Build Blinkit Lit 0.0.5 test bundle
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :patches:buildAndroid --no-daemon
+      - name: Verify four approved icon assets in MPP
+        run: python3 tests/verify_icon_assets.py
+      - name: Preserve Android-ready bundle before metadata generation
+        run: |
+          mkdir -p release-staging
+          cp patches/build/libs/patches-0.0.5.mpp release-staging/patches-0.0.5.mpp
+          python3 tests/verify_android_bundle.py release-staging/patches-0.0.5.mpp 0.0.5
+      - name: Generate patch compatibility metadata
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :patches:generatePatchesList --no-daemon
+      - name: Verify exact 15-patch release metadata
+        run: python3 tests/verify_0_0_5_candidate.py release-staging/patches-0.0.5.mpp
+      - name: Verify staged Android bundle after metadata generation
+        run: python3 tests/verify_android_bundle.py release-staging/patches-0.0.5.mpp 0.0.5
+      - name: Generate release documentation and checksums
+        run: |
+          python3 .github/scripts/generate_patches_readme.py "$GITHUB_REPOSITORY" main patches-list.json README.md
+          mkdir -p release-metadata
+          cp patches-list.json PATCHES.md README.md release-metadata/
+          (cd release-staging && sha256sum patches-0.0.5.mpp) > release-metadata/SHA256SUMS
+      - name: Upload verified MPP
+        uses: actions/upload-artifact@v4
+        with:
+          name: blinkit-lit-0.0.5-candidate-mpp
+          path: release-staging/patches-0.0.5.mpp
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload generated metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: blinkit-lit-0.0.5-candidate-metadata
+          path: release-metadata/
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    needs: build
+    if: github.repository == 'Vtsalparmar/blinkit-lit-morphe-patches' && github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: blinkit-lit-0.0.5-candidate-mpp
+          path: release-staging
+      - uses: actions/download-artifact@v4
+        with:
+          name: blinkit-lit-0.0.5-candidate-metadata
+          path: release-metadata
+      - name: Publish immutable verified bundle and source index
+        run: bash scripts/publish-0.0.5.sh

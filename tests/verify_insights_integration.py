@@ -22,7 +22,7 @@ assert "beforeNativeTab" in patch and "consumeBack" in patch
 assert "RippleDrawable" not in nav and "setPressed(" not in nav
 assert "bind(Landroid/view/ViewGroup;Landroid/app/Activity;)V" in patch
 assert "original[i].setSelected(" not in nav
-assert 'field(binding,"b")' in nav and 'field(binding,"d")' in nav
+assert 'field(binding,"f")' in nav and 'field(binding,"d")' in nav
 assert 'createElement("activity")' not in patch
 print("Insights Activity migration and native navigation source guards passed")
 

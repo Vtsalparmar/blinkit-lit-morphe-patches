@@ -135,7 +135,7 @@ public final class LiveCartValue {
             active=Class.forName(CART).getMethod("p");
             items=active.getReturnType().getMethod("b");
             item=Class.forName(ITEM);db=Class.forName(DB);
-            ui=item.getMethod("d");amount=item.getMethod("r");paid=item.getMethod("f");
+            ui=item.getMethod("d");amount=item.getMethod("r");paid=item.getMethod("e");
             quantity=item.getMethod("g");unavailable=item.getMethod("s");convert=db.getMethod("b");
             Class<?> t=ui.getReturnType();
             fullPriceCount=t.getMethod("C");price=t.getMethod("T");mrp=t.getMethod("S");rawQuantity=t.getMethod("X");

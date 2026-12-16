@@ -118,15 +118,15 @@ val openStreetMap = patch(
         check(fragment.accessFlags == 0x11 && fragment.implementation?.registerCount == 7)
         view.addInstructions(0, "invoke-static/range {p0 .. p1}, $BRIDGE->attachView(Ljava/lang/Object;Ljava/lang/Object;)V")
         fragment.addInstructions(0, "invoke-static/range {p0 .. p1}, $BRIDGE->attachFragment(Ljava/lang/Object;Ljava/lang/Object;)V")
-        // Legacy address screen owns a separate MapView (b2) and map (T1).
-        // e.a is a shared callback: instrument ONLY the verified T1 field store,
-        // not the other switch branches. Original code-unit 203, v6 -> v5.T1.
+        // Legacy address screen owns a separate MapView (c2) and map (U1).
+        // e.a is a shared callback: instrument ONLY the verified U1 field store,
+        // not the other switch branches. Original code-unit 203, v6 -> v5.U1.
         val ready = LegacyMapReady.method
         check(ready.accessFlags == 0x11 && ready.implementation?.registerCount == 7)
         val site = checkNotNull(ready.implementation).instructions.withIndex().single { (_, i) ->
             val ref = (i as? ReferenceInstruction)?.reference as? FieldReference
             i.opcode == Opcode.IPUT_OBJECT && ref?.definingClass == LEGACY &&
-                ref.name == "T1" && ref.type == GOOGLE
+                ref.name == "U1" && ref.type == GOOGLE
         }
         val store = site.value as TwoRegisterInstruction
         check(store.registerA == 6 && store.registerB == 5)
@@ -139,7 +139,7 @@ val openStreetMap = patch(
             .single { it.value.opcode == Opcode.RETURN_VOID }.index
         create.addInstructions(end,
             "invoke-static/range {p0 .. p0}, $BRIDGE->observeLegacy(Ljava/lang/Object;)V")
-        // S3 installs b2 into the actual screen hierarchy; Y2 creates it earlier.
+        // S3 installs c2 into the actual screen hierarchy; Y2 creates it earlier.
         val bind = LegacyMapBind.method
         check(bind.accessFlags == 0x11 && bind.implementation?.registerCount == 28)
         bind.addInstructions(0, "invoke-static/range {p0 .. p0}, $BRIDGE->rebindLegacy(Ljava/lang/Object;)V")

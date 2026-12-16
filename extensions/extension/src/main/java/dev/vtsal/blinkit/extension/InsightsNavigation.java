@@ -54,13 +54,13 @@ public final class InsightsNavigation {
     public static void bind(ViewGroup bar,Activity activity){
         if(!RuntimePreferences.showDashboard()||bar==null||!BAR.equals(bar.getClass().getName()))return;
         try{
-            if(!(bar instanceof LinearLayout)||bar.findViewWithTag(TAG)!=null||bar.getChildCount()!=4)return;
-            // Match the exact four native tabs instead of shifting unknown configs.
-            for(int i=0;i<4;i++)if(!expected(bar.getChildAt(i),i))return;
+            int count=bar.getChildCount();
+            if(!(bar instanceof LinearLayout)||bar.findViewWithTag(TAG)!=null||count==0)return;
+            for(int i=0;i<count;i++)if(!TAB.equals(bar.getChildAt(i).getClass().getName()))return;
             Context c=bar.getContext();
-            LocalTab tab=new LocalTab(c,bar);
+            LocalTab tab=new LocalTab(c,bar,bar.getChildAt(count-1));
             tab.setTag(TAG);tab.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1f));
-            View original=bar.getChildAt(3);
+            View original=tab.reference;
             ViewGroup.LayoutParams p=original.getLayoutParams();
             if(p instanceof LinearLayout.LayoutParams){
                 LinearLayout.LayoutParams copy=new LinearLayout.LayoutParams((LinearLayout.LayoutParams)p);
@@ -95,7 +95,7 @@ public final class InsightsNavigation {
         FrameLayout parent=null;
         if(content instanceof FrameLayout&&descendant(bar,(FrameLayout)content))parent=(FrameLayout)content;
         else if(decor instanceof FrameLayout&&descendant(bar,(FrameLayout)decor))parent=(FrameLayout)decor;
-        if(parent==null||!bar.isShown()||bar.getChildCount()<5){failOpen(activity,"Host layout unavailable");return;}
+        if(parent==null||!bar.isShown()||bar.getChildCount()<2){failOpen(activity,"Host layout unavailable");return;}
         Session session=new Session(activity,parent,bar);
         active=session;
         try{
@@ -165,15 +165,20 @@ public final class InsightsNavigation {
     }
     static boolean returnTo(Activity activity,int index){
         ViewGroup bar=host.get();
-        if(bar==null||boundActivity.get()!=activity||!bar.isAttachedToWindow()||index<0||index>=4||bar.getChildCount()<4)return false;
-        View v=bar.getChildAt(index);
-        try{if(!expected(v,index))return false;}catch(ReflectiveOperationException|RuntimeException|LinkageError e){return false;}
-        animateClose();
-        return v.isAttachedToWindow()&&v.isEnabled()&&v.performClick();
+        if(bar==null||boundActivity.get()!=activity||!bar.isAttachedToWindow()||index<0||index>=TITLES.length)return false;
+        for(int i=0;i<bar.getChildCount();i++){
+            View view=bar.getChildAt(i);
+            try{if(!expected(view,index))continue;}
+            catch(ReflectiveOperationException|RuntimeException|LinkageError e){continue;}
+            if(!view.isAttachedToWindow()||!view.isEnabled())return false;
+            animateClose();
+            return view.performClick();
+        }
+        return false;
     }
     private static final class Session implements ViewTreeObserver.OnPreDrawListener,Application.ActivityLifecycleCallbacks{
         final Activity activity;final FrameLayout content,mount;final ViewGroup bar;
-        final View[] original=new View[4];
+        final View[] original;
         final Map<View,Object> visualStates=new IdentityHashMap<>();
         final Map<View,Integer> accessibility=new IdentityHashMap<>();
         SpendingDashboardActivity dashboard;View local;Object backCallback;
@@ -194,12 +199,13 @@ public final class InsightsNavigation {
         String nativeSelectedFamily;
         Session(Activity activity,FrameLayout content,ViewGroup bar){
             this.activity=activity;this.content=content;this.bar=bar;mount=new FrameLayout(activity);
+            original=new View[bar.getChildCount()-1];
             mount.setClickable(true);mount.setFocusable(true);
         }
         boolean attach()throws ReflectiveOperationException{
             lastOpen="Check native tabs";
             local=bar.findViewWithTag(TAG);if(!(local instanceof LocalTab))return false;
-            for(int i=0;i<4;i++){original[i]=bar.getChildAt(i);if(!TAB.equals(original[i].getClass().getName()))return false;}
+            for(int i=0;i<original.length;i++){original[i]=bar.getChildAt(i);if(!TAB.equals(original[i].getClass().getName()))return false;}
             indicatorView=findIndicator(bar);
             lastOpen="Check dashboard bounds";
             FrameLayout.LayoutParams lp=geometry();if(lp==null)return false;
@@ -213,11 +219,11 @@ public final class InsightsNavigation {
             // stock private visual binder only; never change model selection.
             for(View v:original)try{
                 Object model=field(v,"c");
-                if(model!=null&&(v.isSelected()||Boolean.TRUE.equals(model.getClass().getMethod("l").invoke(model)))){
+                if(model!=null&&(v.isSelected()||Boolean.TRUE.equals(model.getClass().getMethod("m").invoke(model)))){
                     selectedStock=v;
-                    Object title=field(field(v,"b"),"b");
+                    Object title=field(field(v,"b"),"f");
                     if(title instanceof View){nativeSelectedText=titleColor((View)title);nativeSelectedWeight=titleWeight((View)title);nativeSelectedFamily=titleFamily((View)title);}
-                    Object previous=field(v,"f"),normal=model.getClass().getMethod("y2").invoke(model);
+                    Object previous=model.getClass().getMethod("v2").invoke(model),normal=model.getClass().getMethod("y2").invoke(model);
                     if(previous!=null&&normal!=null){visualStates.put(v,previous);visual(v,normal);}
                 }
             }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
@@ -276,7 +282,7 @@ public final class InsightsNavigation {
             try{
                 if(!RuntimePreferences.showDashboard()||bar.findViewWithTag(TAG)!=local||activity.isFinishing()||activity.isDestroyed()){abort();return true;}
                 FrameLayout.LayoutParams next=geometry();if(next==null){abort();return true;}
-                for(int i=0;i<4;i++)if(bar.getChildAt(i)!=original[i]){abort();return true;}
+                for(int i=0;i<original.length;i++)if(bar.getChildAt(i)!=original[i]){abort();return true;}
                 FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)mount.getLayoutParams();
                 if(mount.getPaddingTop()!=statusTop)mount.setPadding(0,statusTop,0,0);
                 if(lp.topMargin!=next.topMargin||lp.bottomMargin!=next.bottomMargin){mount.setLayoutParams(next);return false;}
@@ -351,6 +357,7 @@ public final class InsightsNavigation {
      * Original DEX binding b.b is the title, b.d is the image view. */
     static final class LocalTab extends FrameLayout implements ViewTreeObserver.OnPreDrawListener{
         final ViewGroup bar;
+        final View reference;
         final TextView label;
         InsightsTabGlyph icon;
         int iconW,iconH,iconY,labelH,labelY,inkColor,activeText;
@@ -362,8 +369,8 @@ public final class InsightsNavigation {
         boolean fontPadding=true,initialized,wasSelected;
         int lastWeight;
         String lastFamily;
-        LocalTab(Context c,ViewGroup bar){
-            super(c);this.bar=bar;
+        LocalTab(Context c,ViewGroup bar,View reference){
+            super(c);this.bar=bar;this.reference=reference;
             int color=SettingsStyle.secondary(c);
             icon=new InsightsTabGlyph(c,color,false);
             label=SettingsStyle.text(c,"Insights",12,color,false);
@@ -381,8 +388,8 @@ public final class InsightsNavigation {
             int fallback=activeVisual?(activeText!=0?activeText:SettingsStyle.ink(getContext())):SettingsStyle.secondary(getContext());
             if(!initialized||wasSelected!=activeVisual){icon.setStyle(SettingsStyle.secondary(getContext()),activeVisual);label.setTextColor(fallback);label.setTypeface(SettingsStyle.font(getContext(),activeVisual));}
             try{
-                View ref=bar.getChildAt(3);if(ref==null||ref==this)return;
-                Object binding=field(ref,"b");Object title=field(binding,"b"),art=field(binding,"d");
+                View ref=reference;if(ref.getParent()!=bar)return;
+                Object binding=field(ref,"b");Object title=field(binding,"f"),art=field(binding,"d");
                 if(!(title instanceof View)||!(art instanceof View))return;
                 // BlinkitTextView extends View, NOT Android TextView.
                 View nativeTitle=(View)title,nativeIcon=(View)art;
@@ -410,7 +417,7 @@ public final class InsightsNavigation {
         @Override protected void onMeasure(int width,int height){
             super.onMeasure(width,height);
             int h=getMeasuredHeight(),w=getMeasuredWidth();
-            int refHeight=bar.getChildAt(3)==null?0:bar.getChildAt(3).getMeasuredHeight();
+            int refHeight=reference.getMeasuredHeight();
             if(refHeight>0&&MeasureSpec.getMode(height)!=MeasureSpec.EXACTLY)h=resolveSize(refHeight,height);
             if(h<=0)h=resolveSize(SettingsStyle.dp(getContext(),48),height);
             setMeasuredDimension(w,h);

@@ -115,9 +115,7 @@ final class LocalCartStrip {
         try{
             Object model=field(tab,"c");
             if(!"Order Again".equalsIgnoreCase(title(model)))return false;
-            Object selected=model.getClass().getMethod("v2").invoke(model);
-            Object visual=field(tab,"f");
-            return tab.isSelected()||(selected!=null&&selected.equals(visual));
+            return tab.isSelected();
         }catch(ReflectiveOperationException|RuntimeException|LinkageError e){return false;}
     }
     private static boolean visible(View v){

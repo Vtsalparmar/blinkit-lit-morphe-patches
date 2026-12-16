@@ -193,7 +193,7 @@ public final class NativeHistorySync{
                         modelKind="Compose";run.repo=type("com.blinkit.commonwidgetized.compose.repository.helper.d").getConstructor().newInstance();
                     }else if(LEGACY.equals(name)){
                         modelKind="Legacy";run.legacy=true;
-                        Class<?> transformer=type("com.google.firebase.heartbeatinfo.e");
+                        Class<?> transformer=type("com.google.firebase.perf.logging.b");
                         Object t=transformer.getConstructor(byte.class).newInstance((byte)14);
                         run.repo=type("com.blinkit.commonwidgetized.ui.ui.repository.helper.b").getConstructor(Class.class,transformer)
                             .newInstance(type("com.blinkit.commonwidgetized.ui.repository.api.a"),t);

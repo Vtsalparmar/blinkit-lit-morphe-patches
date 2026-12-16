@@ -169,7 +169,7 @@ public final class OsmMapBridge {
 
         MAIN.post(()->{
             try {
-                Object binding=field(fragment,"J1");
+                Object binding=field(fragment,"K1");
                 Object owner=field(binding,"d");
                 if(!(owner instanceof View)||!ADDRESS_VIEW.equals(owner.getClass().getName()))return;
                 Object model=call(fragment,"I4");
@@ -220,7 +220,7 @@ public final class OsmMapBridge {
         }
 
         try{
-            Object owner=field(field(fragment,"J1"),"d");
+            Object owner=field(field(fragment,"K1"),"d");
             if(!(owner instanceof FrameLayout)||!ADDRESS_VIEW.equals(owner.getClass().getName()))return;
             Object model=call(fragment,"I4");
             if(model==null)return;
@@ -401,7 +401,7 @@ public final class OsmMapBridge {
         if(fragment==null||action==null||s.editBindAttempts>=3)return;
         if(s.installedConfig!=null&&s.installedConfig.get()==action)return;
         try{
-            if(field(field(fragment,"J1"),"d")!=owner)return;
+            if(field(field(fragment,"K1"),"d")!=owner)return;
             Object model=call(fragment,"I4");
             if(s.pageModel==null||s.pageModel.get()!=model||Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction")))return;
             Object marker=field(action,"draggableMarker");
@@ -499,7 +499,7 @@ public final class OsmMapBridge {
         // The native address lookup must actually have produced the selected
         // coordinates. Prevent confirming a stale response after a pan/search.
         try {
-            Object address = optionalField(owner, "Q1");
+            Object address = optionalField(owner, "R1");
             if (address == null) return false;
             double lat = number(call(address, "T")), lon = number(call(address, "Y"));
             return actual(lat, lon) &&
@@ -532,7 +532,7 @@ public final class OsmMapBridge {
     public static void rebindLegacy(Object owner) {
         if(owner==null)return;
         LegacyState s=legacy(owner);
-        Object view=optionalField(owner,"b2");
+        Object view=optionalField(owner,"c2");
         Object old=s.boundView==null?null:s.boundView.get();
         if(s.boundView!=null&&view!=null&&old!=view){
             Session active=s.session==null?null:s.session.get();
@@ -552,12 +552,12 @@ public final class OsmMapBridge {
                     Object modern=modernOwner(owner);
                     if(modern!=null){schedule(modern,map,3,0);return;}
                 }
-                Object current = kind == 2 ? optionalField(owner, "T1") :
-                    kind == 0 ? optionalField(owner,"e") : kind==1?optionalField(owner,"b1"):null;
+                Object current = kind == 2 ? optionalField(owner, "U1") :
+                    kind == 0 ? optionalField(owner,"e") : kind==1?optionalField(owner,"c1"):null;
                 if(kind==3)try{current=call(owner,"getGoogleMapForProjection");}catch(Exception ignored){}
                 if(current==null && kind!=2)current=map;
                 Object container = kind == 1 ? ((Fragment) owner).getView() :
-                    kind==3&&owner instanceof View?findMapView((View)owner):optionalField(owner, kind == 2 ? "b2" : "d");
+                    kind==3&&owner instanceof View?findMapView((View)owner):optionalField(owner, kind == 2 ? "c2" : "d");
                 // A locked review is a separate preview, not a GoogleMap overlay.
                 // AddressMapView is a verified FrameLayout with the whole map area.
                 // Its address details, toolbar and save action are outside it.
@@ -1037,7 +1037,7 @@ public final class OsmMapBridge {
             boolean tracking=riders!=null&&riders.length()>0;
             if(tracking){
                 ModelBinding binding=kind==0?MODELS.get(owner):null;
-                Object model=kind==0?(binding==null?optionalField(owner,"X0"):binding.data):null;
+                Object model=kind==0?(binding==null?optionalField(owner,"Y0"):binding.data):null;
                 camera.put("tracking",true).put("follow",!Boolean.TRUE.equals(optionalField(model,"disableMapRecentering")));
             }
             return camera;
@@ -1046,14 +1046,14 @@ public final class OsmMapBridge {
         private JSONObject features() throws Exception {
             JSONArray markers = new JSONArray(), lines = new JSONArray(), riders=new JSONArray();
             if (kind == 1) {
-                for (String name : new String[]{"Z","Q0","R0","S0","T0"}) {
+                for (String name : new String[]{"Z","R0","S0","T0","U0"}) {
                     appendTyped(markers,riders,optionalField(owner,name));
                 }
                 for (String name : new String[]{"x","y","X","Y"}) {
                     Object m = optionalField(owner, name);
-                    // X is the native counterpart of Crystal's S0 marker.
-                    // Do not draw its duplicate point when S0 is a typed rider.
-                    if("X".equals(name)&&isRider(optionalField(owner,"S0")))continue;
+                    // X is the native counterpart of Crystal's T0 marker.
+                    // Do not draw its duplicate point when T0 is a typed rider.
+                    if("X".equals(name)&&isRider(optionalField(owner,"T0")))continue;
                     if (m != null) try {
                         JSONArray point=coordinate(call(m,"a"));
                         boolean duplicate=false;
@@ -1064,17 +1064,17 @@ public final class OsmMapBridge {
                         if(!duplicate)append(markers,point);
                     } catch (Exception ignored) {}
                 }
-                for (String name : new String[]{"X0","Y0","Z0"}) {
+                for (String name : new String[]{"Y0","Z0","a1"}) {
                     JSONArray line = nativeLine(optionalField(owner, name));
                     if (line != null) lines.put(line);
                 }
                 if (lines.length() == 0) {
-                    JSONArray line = modelLine(optionalField(owner, "a1"));
+                    JSONArray line = modelLine(optionalField(owner, "b1"));
                     if (line != null) lines.put(line);
                 }
             } else if (kind == 0 && !addressScreen(frame)) {
                 ModelBinding binding=MODELS.get(owner);
-                Object data = binding==null?optionalField(owner,"X0"):binding.data;
+                Object data = binding==null?optionalField(owner,"Y0"):binding.data;
                 if(binding!=null)appendTyped(markers,riders,binding.extra);
                 Object list = optionalField(data, "markers");
                 if (list instanceof List<?>) {
@@ -1098,7 +1098,7 @@ public final class OsmMapBridge {
 
         boolean lockedLegacy() {
             if(kind==3)return directPreview||readOnly(legacyState)||(!directEditor&&map==null)||!legacyState.modernListener||!legacyState.modernEnabled;
-            return Boolean.TRUE.equals(optionalField(owner,"R1"));
+            return Boolean.TRUE.equals(optionalField(owner,"S1"));
         }
         private void legacyCallback(boolean idle) {
             LegacyState s = legacyState;
@@ -1148,7 +1148,7 @@ public final class OsmMapBridge {
             // map_fragment.xml constrains the fixed pin to the guide view.
             // Use the actual screen anchor rather than frozen Google projection.
             try {
-                Object binding=optionalField(owner,"J1");
+                Object binding=optionalField(owner,"K1");
                 Object root=optionalField(binding,"a");
                 if(root instanceof View){
                     double[] a=anchor(resourceView((View)root,"pin_marker"),resourceView((View)root,"guide_view"),frame);
@@ -1171,7 +1171,7 @@ public final class OsmMapBridge {
             // A genuine existing address is a valid seed if the app's i4
             // camera request arrived before this renderer attached.
             try {
-                Object address = optionalField(owner, "Q1");
+                Object address = optionalField(owner, "R1");
                 double lat=Double.NaN,lon=Double.NaN;
                 if(address!=null){lat=number(call(address,"U"));lon=number(call(address,"Z"));}
                 if(!actual(lat,lon)){

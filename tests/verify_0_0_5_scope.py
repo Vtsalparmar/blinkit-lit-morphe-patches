@@ -34,7 +34,9 @@ for start,end in (
         return compact(s[a:b])
     expected=region(old)
     if start=="public static boolean allowLegacyConfirm":
-        expected=expected.replace('call(address,"U")', 'call(address,"T")').replace('call(address,"Z")', 'call(address,"Y")')
+        expected=expected.replace('optionalField(owner,"Q1")', 'optionalField(owner,"R1")').replace('call(address,"U")', 'call(address,"T")').replace('call(address,"Z")', 'call(address,"Y")')
+    if start=="boolean lockedLegacy()":
+        expected=expected.replace('optionalField(owner,"R1")', 'optionalField(owner,"S1")')
     if start=="private void runLegacy()":
         # Only allow the audited tap-zoom handoff before the existing gesture checks.
         anchor="if(moving||revision!=seenRevision){"

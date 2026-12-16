@@ -70,7 +70,7 @@ public final class InsightsNavigation {
             tab.setOnClickListener(v->open(bar));
             bar.addView(tab);host=new WeakReference<>(bar);boundActivity=new WeakReference<>(activity);
 
-        }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
+        }catch(RuntimeException|LinkageError ignored){}
     }
     private static Activity owner(Context c){
         for(int i=0;i<12&&c!=null;i++){

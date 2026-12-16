@@ -1175,7 +1175,7 @@ public final class OsmMapBridge {
                 double lat=Double.NaN,lon=Double.NaN;
                 if(address!=null){lat=number(call(address,"U"));lon=number(call(address,"Z"));}
                 if(!actual(lat,lon)){
-                    JSONArray p=coordinate(optionalField(owner,"V1"));
+                    JSONArray p=coordinate(optionalField(owner,"W1"));
                     if(p==null)return;
                     lat=p.getDouble(1);lon=p.getDouble(0);
                 }

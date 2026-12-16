@@ -1,0 +1,26 @@
+name: Import pinned Blinkit Lit source
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-lit.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.repository == 'Vtsalparmar/blinkit-lit-morphe-patches'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Fetch original Lit history and preserve exact commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags https://github.com/Vtsalparmar/blinkit-morphe-patches.git refs/heads/feature/blinkit-lit-18.43.0
+          pinned=6d59fd277e121c3d44d725373747088f65bdf642
+          git cat-file -e "$pinned^{commit}"
+          git merge-base --is-ancestor "$pinned" FETCH_HEAD
+          git push origin "$pinned:refs/heads/import/lit-source"
+          test "$(git ls-remote origin refs/heads/import/lit-source | cut -f1)" = "$pinned"

@@ -39,7 +39,12 @@ assert 'indicator != session.indicatorView' in nav and 'pathField' not in nav
 assert "canvas.translate(offset, 0f)" in nav and "canvas.restoreToCount(save)" in nav
 assert 'getIdentifier("bottom_nav_bar_indicator", "id"' in nav
 assert "invalidateIndicator()" in nav
-assert "drawRoundRect" not in patch
+assert 'definingClass = INSIGHTS_BAR, name = "onDraw"' in patch
+assert 'paint.name == "y"' in patch and 'bounds.name == "U0"' in patch
+assert 'listOf(12, 5, 0, 2, 11)' in patch
+assert 'floating.addInstructions(paintIndex' in patch
+assert 'invoke-static {p0, v5}, $INSIGHTS_EXT->floatingIndicatorBounds' in patch
+assert 'session.bar != bar' in nav and 'shifted.set(bounds)' in nav and 'bounds.offset(' not in nav
 assert "animateClose" in nav and "ValueAnimator.areAnimatorsEnabled()" in nav
 assert "InsightsHeader" in nav and "Color.TRANSPARENT" in controller
 

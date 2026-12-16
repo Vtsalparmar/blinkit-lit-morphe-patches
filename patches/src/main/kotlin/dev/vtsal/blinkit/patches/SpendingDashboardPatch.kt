@@ -14,6 +14,8 @@ import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction35c
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 
 private const val INSIGHTS_BAR = "Lcom/blinkit/consumerapp/ui/bottomnavbar/BottomNavBar;"
 private const val INSIGHTS_CONFIG = "Lcom/blinkit/quickdelivery/config/models/PrimaryConfigData\$BottomNavBarData;"
@@ -29,6 +31,8 @@ private object InsightsLegacyBack : Fingerprint(definingClass = "Landroidx/navig
     parameters = emptyList(), returnType = "V")
 private const val INSIGHTS_INDICATOR = "Lcom/blinkit/consumerapp/ui/bottomnavbar/indicators/BottomNavBarIndicator;"
 private object InsightsDraw : Fingerprint(definingClass = INSIGHTS_INDICATOR, name = "onDraw",
+    parameters = listOf("Landroid/graphics/Canvas;"), returnType = "V")
+private object FloatingBarDraw : Fingerprint(definingClass = INSIGHTS_BAR, name = "onDraw",
     parameters = listOf("Landroid/graphics/Canvas;"), returnType = "V")
 private object InsightsCollapse : Fingerprint(definingClass = INSIGHTS_BAR, name = "setCollapseProgress",
     parameters = listOf("F"), returnType = "V")
@@ -119,6 +123,37 @@ val spendingDashboard = patch(
                 listOf("Landroid/view/View;", "Landroid/graphics/Canvas;", "Landroid/graphics/Path;", "Landroid/graphics/Paint;"), "V")
         ))
         draw.addInstructions(paintOwnerIndex, "move-object v9, p0")
+        // The floating bar draws its selected pill in BottomNavBar.onDraw.
+        // U0 is the animated pill bounds and y is its paint. The two other
+        // rounded rectangles draw the bar itself and must keep their bounds.
+        val floating = FloatingBarDraw.method
+        check(floating.accessFlags == 17 && floating.implementation?.registerCount == 13)
+        val floatingCode = checkNotNull(floating.implementation).instructions.toList()
+        val paintIndex = floatingCode.indices.single { i ->
+            val paint = (floatingCode[i] as? ReferenceInstruction)?.reference as? FieldReference
+            floatingCode[i].opcode == Opcode.IGET_OBJECT && paint?.definingClass == INSIGHTS_BAR &&
+                paint.name == "y" && paint.type == "Landroid/graphics/Paint;"
+        }
+        val paintLoad = floatingCode[paintIndex] as TwoRegisterInstruction
+        check(paintLoad.registerA == 11 && paintLoad.registerB == 11)
+        val pillDraw = floatingCode[paintIndex + 1] as FiveRegisterInstruction
+        val pillMethod = (pillDraw as ReferenceInstruction).reference as MethodReference
+        check(pillDraw.opcode == Opcode.INVOKE_VIRTUAL && pillMethod.definingClass == "Landroid/graphics/Canvas;" &&
+            pillMethod.name == "drawRoundRect" && pillMethod.parameterTypes.map { it.toString() } ==
+            listOf("Landroid/graphics/RectF;", "F", "F", "Landroid/graphics/Paint;"))
+        check(pillDraw.registerCount == 5 &&
+            listOf(pillDraw.registerC, pillDraw.registerD, pillDraw.registerE, pillDraw.registerF, pillDraw.registerG) ==
+            listOf(12, 5, 0, 2, 11) && floatingCode[paintIndex + 2].opcode == Opcode.RETURN_VOID)
+        val boundsLoad = floatingCode.single { ins ->
+            val bounds = (ins as? ReferenceInstruction)?.reference as? FieldReference
+            ins.opcode == Opcode.IGET_OBJECT && bounds?.definingClass == INSIGHTS_BAR &&
+                bounds.name == "U0" && bounds.type == "Landroid/graphics/RectF;"
+        } as TwoRegisterInstruction
+        check(boundsLoad.registerA == 5 && boundsLoad.registerB == 11)
+        floating.addInstructions(paintIndex, """
+            invoke-static {p0, v5}, $INSIGHTS_EXT->floatingIndicatorBounds(Landroid/view/View;Landroid/graphics/RectF;)Landroid/graphics/RectF;
+            move-result-object v5
+        """.trimIndent())
         val collapse = InsightsCollapse.method
         check(collapse.accessFlags == 17 && collapse.implementation?.registerCount == 14)
         val collapseCode = checkNotNull(collapse.implementation).instructions.toList()

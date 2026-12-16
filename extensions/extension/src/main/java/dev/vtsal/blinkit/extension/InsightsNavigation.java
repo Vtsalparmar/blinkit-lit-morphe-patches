@@ -36,7 +36,7 @@ public final class InsightsNavigation {
     private static Session active,exiting;
     private static WeakReference<Activity> boundActivity=new WeakReference<>(null);
     private static String lastOpen="Not opened";
-    static String diagnostic(){Session s=active;return lastOpen+(s==null?"":s.indicatorView==null?" · Indicator view missing":s.indicatorDrawn?" · Indicator rendered":" · Indicator waiting");}
+    static String diagnostic(){Session s=active;return lastOpen+(s==null?"":s.indicatorDrawn?" · Indicator rendered":" · Indicator waiting");}
     private InsightsNavigation(){}
     static boolean coveringStockCart(){return active!=null||exiting!=null;}
     private static Object field(Object obj,String name)throws ReflectiveOperationException{
@@ -189,6 +189,23 @@ public final class InsightsNavigation {
         }
     }
 
+    /** Supply draw bounds for the floating bar without mutating its native animation. */
+    public static android.graphics.RectF floatingIndicatorBounds(View bar, android.graphics.RectF bounds) {
+        Session session = active != null ? active : exiting;
+        if (session == null || session.bar != bar || session.indicatorProgress <= 0f ||
+                session.local.getParent() != bar || session.local.getWidth() <= 0 || bounds.isEmpty()) {
+            return bounds;
+        }
+
+        float center = session.local.getX() + session.local.getWidth() / 2f;
+        float offset = (center - bounds.centerX()) * session.indicatorProgress;
+        android.graphics.RectF shifted = session.floatingBounds;
+        shifted.set(bounds);
+        shifted.offset(offset, 0f);
+        session.indicatorDrawn = true;
+        return shifted;
+    }
+
     private static View findIndicator(ViewGroup bar) {
         if (!(bar.getParent() instanceof ViewGroup)) return null;
         ViewGroup parent = (ViewGroup) bar.getParent();
@@ -218,6 +235,7 @@ public final class InsightsNavigation {
         float indicatorProgress=0f;
         android.animation.ValueAnimator transition;
         View indicatorView;
+        final android.graphics.RectF floatingBounds = new android.graphics.RectF();
         final android.graphics.RectF indicatorBounds=new android.graphics.RectF();
         final int[] indicatorPosition=new int[2],localPosition=new int[2];
         boolean indicatorDrawn;

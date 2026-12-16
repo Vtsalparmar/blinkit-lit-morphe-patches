@@ -14,9 +14,6 @@ import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import android.content.res.ColorStateList;
-import android.graphics.Color;
-import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -96,14 +93,13 @@ public final class InsightsNavigation {
         boolean inside=e.getX()>=t.getX()&&e.getX()<t.getX()+t.getWidth()&&e.getY()>=t.getY()&&e.getY()<t.getY()+t.getHeight();
         if(action==MotionEvent.ACTION_DOWN){
             t.localGesture=inside&&t.isShown()&&t.isEnabled()&&t.getAlpha()>.01f;
-            t.setPressed(t.localGesture);return t.localGesture;
+            return t.localGesture;
         }
         if(!t.localGesture)return false;
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
-            t.localGesture=false;t.setPressed(false);
+            t.localGesture=false;
             if(action==MotionEvent.ACTION_UP&&inside){lastOpen="Tap received";t.performClick();}
-        }else if(action==MotionEvent.ACTION_MOVE)t.setPressed(inside);
-        else if(action==MotionEvent.ACTION_POINTER_DOWN)t.setPressed(false);
+        }
         return true;
     }
     private static Activity owner(Context c){
@@ -425,7 +421,6 @@ public final class InsightsNavigation {
             addView(icon,new FrameLayout.LayoutParams(SettingsStyle.dp(c,26),SettingsStyle.dp(c,26)));
             addView(label,new FrameLayout.LayoutParams(-1,-2));
             setContentDescription("Insights");setFocusable(true);setClickable(true);
-            setBackground(new RippleDrawable(ColorStateList.valueOf(0x18000000),null,SettingsStyle.rounded(c,Color.WHITE,10)));
         }
         @Override protected void onAttachedToWindow(){super.onAttachedToWindow();getViewTreeObserver().addOnPreDrawListener(this);}
         @Override protected void onDetachedFromWindow(){if(getViewTreeObserver().isAlive())getViewTreeObserver().removeOnPreDrawListener(this);super.onDetachedFromWindow();}

@@ -24,9 +24,9 @@ private object StickerUI : Fingerprint(
     parameters = listOf("Landroid/content/Context;"), returnType = "V"
 )
 private object NavigationBind : Fingerprint(
-    definingClass = BAR, name = "f", returnType = "V",
+    definingClass = BAR, name = "d", returnType = "V",
     parameters = listOf("Landroidx/fragment/app/FragmentActivity;", CONFIG,
-        "Lcom/blinkit/consumerapp/ui/bottomnavbar/k;")
+        "Lcom/blinkit/consumerapp/ui/bottomnavbar/g;")
 )
 
 @Suppress("unused")
@@ -35,17 +35,17 @@ val hideDistrictShortcut = patch(
     description = "Hides the District shortcut in the bottom navigation.",
     default = true
 ) {
-    compatibleWith(Compatibility(name = "Blinkit", packageName = "com.grofers.customerapp",
-        apkFileType = ApkFileType.APKM, appIconColor = 0xF8CB46,
-        targets = listOf(AppTarget(version = "18.45.1",
-            versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180451), isExperimental = false))))
+    compatibleWith(Compatibility(name = "Blinkit Lit", packageName = "com.grofers.customerapp.lit",
+        apkFileType = ApkFileType.APK, appIconColor = 0xF8CB46,
+        targets = listOf(AppTarget(version = "18.43.0",
+            versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180430), isExperimental = false))))
     dependsOn(inAppIconPicker)
     extendWith("extensions/extension.mpe")
     execute {
         // Exact APK: native binder removes the old sticker, clears its field,
         // reconstructs the regular tabs, then invokes the separate sticker renderer.
         val binder = NavigationBind.method
-        check(binder.accessFlags == 17 && binder.implementation?.registerCount == 5)
+        check(binder.accessFlags == 17 && binder.implementation?.registerCount == 4)
         val bind = checkNotNull(binder.implementation).instructions.toList()
         fun calls(owner: String, name: String) = bind.indices.filter { i ->
             val r = (bind[i] as? ReferenceInstruction)?.reference as? MethodReference
@@ -53,13 +53,7 @@ val hideDistrictShortcut = patch(
         }
         val tabs = calls(BAR,"setTabsUI").single()
         val sticker = calls(BAR,"setStickerUI").single()
-        val clears = bind.indices.filter { i ->
-            val ins = bind[i]
-            val r = (ins as? ReferenceInstruction)?.reference as? FieldReference
-            ins.opcode == Opcode.IPUT_OBJECT && r?.definingClass == BAR && r.name == "h" && r.type == IMAGE
-        }
-        check(clears.size == 1 && clears.single() < tabs && tabs < sticker)
-        check(calls("Landroid/view/ViewGroup;","removeAllViews").single() < tabs)
+        check(calls("Landroid/view/ViewGroup;", "removeAllViews").single() < tabs && tabs < sticker)
         check(bind[sticker].opcode == Opcode.INVOKE_DIRECT)
         // The renderer's first move overwrites v0, so v0 is a safe scratch
         // register on entry. The stock path remains byte-for-byte intact.

@@ -19,7 +19,7 @@ assert "startActivity(" not in nav
 assert "new SpendingDashboardActivity(activity,mount" in nav
 assert "InsightsNavigation.tab(" not in controller
 assert "beforeNativeTab" in patch and "consumeBack" in patch
-assert "dispatchLocal" in patch and 'name = "dispatchTouchEvent"' in patch
+assert "RippleDrawable" not in nav and "setPressed(" not in nav
 assert "bind(Landroid/view/ViewGroup;Landroid/app/Activity;)V" in patch
 assert "original[i].setSelected(" not in nav
 assert 'field(binding,"b")' in nav and 'field(binding,"d")' in nav
@@ -39,12 +39,6 @@ assert 'indicator != session.indicatorView' in nav and 'pathField' not in nav
 assert "canvas.translate(offset, 0f)" in nav and "canvas.restoreToCount(save)" in nav
 assert 'getIdentifier("bottom_nav_bar_indicator", "id"' in nav
 assert "invalidateIndicator()" in nav
-assert 'definingClass = INSIGHTS_BAR, name = "onDraw"' in patch
-assert 'paint.name == "y"' in patch and 'bounds.name == "U0"' in patch
-assert 'listOf(12, 5, 0, 2, 11)' in patch
-assert 'floating.addInstructions(paintIndex' in patch
-assert 'invoke-static {p0, v5}, $INSIGHTS_EXT->floatingIndicatorBounds' in patch
-assert 'session.bar != bar' in nav and 'shifted.set(bounds)' in nav and 'bounds.offset(' not in nav
 assert "animateClose" in nav and "ValueAnimator.areAnimatorsEnabled()" in nav
 assert "InsightsHeader" in nav and "Color.TRANSPARENT" in controller
 

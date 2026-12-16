@@ -13,12 +13,12 @@ import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
 private val target = Compatibility(
-    name = "Blinkit",
-    packageName = "com.grofers.customerapp",
-    apkFileType = ApkFileType.APKM,
+    name = "Blinkit Lit",
+    packageName = "com.grofers.customerapp.lit",
+    apkFileType = ApkFileType.APK,
     appIconColor = 0xF8CB46,
-    targets = listOf(AppTarget(version = "18.45.1",
-        versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180451),
+    targets = listOf(AppTarget(version = "18.43.0",
+        versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180430),
         isExperimental = false))
 )
 
@@ -29,7 +29,7 @@ private object Haptic : Fingerprint(
 
 private const val RATING_CLASS = "Lcom/blinkit/commons/ui/ui/popup/BlinkitAppRatingDialogFragment;"
 private object DialogDispatcher : Fingerprint(
-    definingClass = "Lcom/blinkit/quickdelivery/base/action/h;",
+    definingClass = "Lcom/blinkit/quickdelivery/base/action/i;",
     name = "h",
     parameters = listOf("Landroid/content/Context;", "Ljava/lang/String;",
         "Lcom/blinkit/commons/ui/ui/popup/BlinkitGenericDialogData;",

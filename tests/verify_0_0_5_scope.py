@@ -14,7 +14,7 @@ allowed|={patch+x+".kt" for x in ("BrandingPatches","ComfortPatches","DistrictSh
     "PrivacyPatches","SpendingDashboardPatch","SystemAppearancePatch")}
 allowed|={ext+x+".java" for x in ("CartPillGlow","HistorySearchHints","InsightsNavigation","LiveCartValue",
     "LocalCartStrip","OrderCardReader","OrderHistoryNavigation","ProfileIconPicker",
-    "ProfileSettingsEntry","SpendingHistoryCapture")}
+    "ProfileSettingsEntry","SpendingHistoryCapture","NativeProfileSettings")}
 changed=set(subprocess.check_output(["git","diff","--name-only",BASE,"HEAD","--","patches","extensions"],text=True).splitlines())
 assert changed<=allowed, changed-allowed
 def original(path):
@@ -33,6 +33,8 @@ for start,end in (
         a=s.index(start); b=s.index(end,a)
         return compact(s[a:b])
     expected=region(old)
+    if start=="public static boolean allowLegacyConfirm":
+        expected=expected.replace('call(address,"U")', 'call(address,"T")').replace('call(address,"Z")', 'call(address,"Y")')
     if start=="private void runLegacy()":
         # Only allow the audited tap-zoom handoff before the existing gesture checks.
         anchor="if(moving||revision!=seenRevision){"

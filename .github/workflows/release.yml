@@ -1,7 +1,7 @@
 name: Verified release candidate
 on:
   push:
-    branches: [main, release/0.0.5-candidate, release/0.0.5-candidate-2, release/0.0.5-candidate-3, feature/insights-indicator-18.45.1]
+    branches: [main, release/0.0.5-candidate, release/0.0.5-candidate-2, release/0.0.5-candidate-3, feature/insights-indicator-18.45.1, feature/blinkit-lit-18.43.0]
   workflow_dispatch:
     inputs:
       publish:

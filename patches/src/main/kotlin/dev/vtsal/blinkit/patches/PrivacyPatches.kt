@@ -10,12 +10,12 @@ import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.document
 
 private val blinkit = Compatibility(
-    name = "Blinkit",
-    packageName = "com.grofers.customerapp",
-    apkFileType = ApkFileType.APKM,
+    name = "Blinkit Lit",
+    packageName = "com.grofers.customerapp.lit",
+    apkFileType = ApkFileType.APK,
     appIconColor = 0xF8CB46,
-    targets = listOf(AppTarget(version = "18.45.1",
-        versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180451),
+    targets = listOf(AppTarget(version = "18.43.0",
+        versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180430),
         isExperimental = false))
 )
 private const val SDK = "Lcom/appsflyer/internal/AFb1tSDK;"

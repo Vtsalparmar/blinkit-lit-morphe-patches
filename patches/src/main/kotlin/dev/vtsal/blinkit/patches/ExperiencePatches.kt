@@ -86,15 +86,15 @@ private object ProfileEntryAssets {
         }
     }
 }
-private const val PKG = "com.grofers.customerapp"
+private const val PKG = "com.grofers.customerapp.lit"
 private val target = Compatibility(
-    name = "Blinkit", packageName = PKG, apkFileType = ApkFileType.APKM,
-    appIconColor = 0xF8CB46, targets = listOf(AppTarget(version = "18.45.1",
-        versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180451), isExperimental = false))
+    name = "Blinkit Lit", packageName = PKG, apkFileType = ApkFileType.APK,
+    appIconColor = 0xF8CB46, targets = listOf(AppTarget(version = "18.43.0",
+        versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180430), isExperimental = false))
 )
 private object ApplicationCreate : Fingerprint(definingClass = APP, name = "onCreate", parameters = emptyList(), returnType = "V")
 private const val PROFILE = "Lcom/blinkit/consumerapp/ui/screens/profile/views/"
-private object LegacyProfile : Fingerprint(definingClass = PROFILE + "ProfileActivity;", name = "C0",
+private object LegacyProfile : Fingerprint(definingClass = PROFILE + "ProfileActivity;", name = "D0",
     parameters = listOf("Landroid/os/Bundle;"), returnType = "V")
 private const val PAGE = "Lcom/blinkit/commonwidgetized/compose/models/page/response/CwPageResponseV2;"
 private const val RESPONSE = "Lcom/blinkit/commonwidgetized/compose/models/response/CwResponseV2;"
@@ -104,7 +104,7 @@ private object ProfileTransformer : Fingerprint(
     name = "a", parameters = listOf(PAGE), returnType = PAGE
 )
 private object ProfileClick : Fingerprint(
-    definingClass = "Lcom/blinkit/quickdelivery/base/action/h;",
+    definingClass = "Lcom/blinkit/quickdelivery/base/action/i;",
     name = "e", parameters = listOf("Landroid/content/Context;", DEEPLINK), returnType = "V"
 )
 private object ProfileFragment : Fingerprint(definingClass = PROFILE + "ProfileFragment;", name = "h3",
@@ -166,7 +166,7 @@ val inAppIconPicker = patch(
         val fragment = ProfileFragment.method
         check(legacy.accessFlags == 17 && legacy.implementation?.registerCount == 9)
         check(fragment.accessFlags == 17 && fragment.implementation?.registerCount == 1)
-        listOf(legacy to "C0").forEach { (m, name) ->
+        listOf(legacy to "D0").forEach { (m, name) ->
             val first = checkNotNull(m.implementation).instructions.first()
             val ref = (first as? ReferenceInstruction)?.reference as? MethodReference
             check(first.opcode == Opcode.INVOKE_SUPER && ref?.name == name && ref.parameterTypes.map { it.toString() } == listOf("Landroid/os/Bundle;"))
@@ -193,7 +193,7 @@ val inAppIconPicker = patch(
         check(click.accessFlags == 9 && click.implementation?.registerCount == 30)
         val clickCode = checkNotNull(click.implementation).instructions.toList()
         val getter = (clickCode.getOrNull(1) as? ReferenceInstruction)?.reference as? MethodReference
-        check(getter?.definingClass == DEEPLINK && getter.name == "f" && getter.returnType == "Ljava/lang/String;")
+        check(getter?.definingClass == DEEPLINK && getter.name == "e" && getter.returnType == "Ljava/lang/String;")
         val reconcile = ReconcileIcons.method
         val switch = SwitchIcons.method
         check(reconcile.accessFlags == 9 && reconcile.implementation?.registerCount == 13)
@@ -204,7 +204,7 @@ val inAppIconPicker = patch(
             val app = apps.item(0) as Element
             val aliases = app.getElementsByTagName("activity-alias")
             val originals = (0 until aliases.length).map { aliases.item(it) as Element }
-            val stock = setOf("$PKG.DEFAULT", "$PKG.HFS", "$PKG.CHRISTMAS")
+            val stock = setOf("com.grofers.customerapp.DEFAULT", "com.grofers.customerapp.HFS", "com.grofers.customerapp.DIWALI")
             check(originals.count { it.getAttributeNS(NS, "name") in stock } == 3)
             val home = "com.blinkit.home.HomeActivity"
             check(originals.filter { it.getAttributeNS(NS, "name") in stock }.all { it.getAttributeNS(NS, "targetActivity") == home })
@@ -216,7 +216,7 @@ val inAppIconPicker = patch(
             app.appendChild(settings)
             // New disabled aliases are deliberately distinct from the stock aliases recolored by Custom app icon.
             val gallery = GalleryAssets.names.map { "PATCH_" + it.uppercase(java.util.Locale.ROOT) to "@drawable/community_icon_$it" }
-            val stockOptions = listOf("PATCH_HFS" to "@mipmap/ic_launcher_hfs", "PATCH_CHRISTMAS" to "@mipmap/ic_launcher_christmas")
+            val stockOptions = listOf("PATCH_HFS" to "@mipmap/ic_launcher_hfs", "PATCH_DIWALI" to "@mipmap/ic_launcher_diwali")
             (stockOptions + gallery).forEach { (id, iconResource) ->
                 check(originals.none { it.getAttributeNS(NS, "name") == "$PKG.$id" })
                 val alias = manifest.createElement("activity-alias")
@@ -226,7 +226,7 @@ val inAppIconPicker = patch(
                 alias.setAttributeNS(NS, "android:exported", "true")
                 // Inherit the original Blinkit application label.
                 alias.setAttributeNS(NS, "android:icon", iconResource)
-                alias.setAttributeNS(NS, "android:roundIcon", if (id in setOf("PATCH_HFS", "PATCH_CHRISTMAS")) "${iconResource}_round" else iconResource)
+                alias.setAttributeNS(NS, "android:roundIcon", if (id in setOf("PATCH_HFS", "PATCH_DIWALI")) "${iconResource}_round" else iconResource)
                 val filter = manifest.createElement("intent-filter")
                 val action = manifest.createElement("action")
                 action.setAttributeNS(NS, "android:name", "android.intent.action.MAIN")

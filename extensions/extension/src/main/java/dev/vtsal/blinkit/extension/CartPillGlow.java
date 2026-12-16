@@ -41,7 +41,7 @@ public final class CartPillGlow {
     static void install(android.content.Context c){appContext=new WeakReference<>(c.getApplicationContext());}
     private static boolean dark(){android.content.Context c=appContext.get();return c==null||SettingsStyle.dark(c);}
     // Original cart_strip_v3.xml and cart_strip_3d.xml share this exact inner container.
-    private static final int NATIVE_PILL_ID=0x7f0b05aa;
+    private static final int NATIVE_PILL_ID=0x7f0b05a9;
     private static String composeStage="Not bound",legacyStage="Not bound";
     static String diagnostic(){return "Compose: "+composeStage+" · Views: "+legacyStage;}
     private static void composeReport(String stage){if(!stage.equals(composeStage)){composeStage=stage;android.util.Log.i("BlinkitCartGlow","Compose: "+stage);}}
@@ -160,7 +160,7 @@ public final class CartPillGlow {
         Class<?> scope=Class.forName("androidx.compose.ui.node.d0");
         modifierFactory=Class.forName("androidx.compose.ui.draw.h").getMethod("f",modifier,fn);
         drawContent=scope.getMethod("a");scopeSize=scope.getMethod("h");density=scope.getMethod("getDensity");
-        drawContext=scope.getMethod("s0");canvasGetter=drawContext.getReturnType().getMethod("t");
+        drawContext=scope.getMethod("s0");canvasGetter=drawContext.getReturnType().getMethod("w");
         nativeCanvas=Class.forName("androidx.compose.ui.graphics.c").getMethod("b",canvasGetter.getReturnType());
         // Obfuscated original APK uses Unit.a, not Unit.INSTANCE.
         unit=Class.forName("kotlin.Unit").getField("a").get(null);

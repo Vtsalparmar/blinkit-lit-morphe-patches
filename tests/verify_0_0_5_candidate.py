@@ -15,12 +15,12 @@ assert len(metadata["patches"]) == 15 and set(patches) == expected, set(patches)
 for p in patches.values():
     assert p["default"] is True, p["name"]
     pkgs = p["compatiblePackages"]
-    assert len(pkgs) == 1 and pkgs[0]["packageName"] == "com.grofers.customerapp"
-    assert pkgs[0]["apkFileType"] == "APKM"
+    assert len(pkgs) == 1 and pkgs[0]["packageName"] == "com.grofers.customerapp.lit"
+    assert pkgs[0]["apkFileType"] == "APK"
     targets = pkgs[0]["targets"]
     assert len(targets) == 1
-    assert targets[0]["version"] == "18.45.1"
-    assert targets[0]["versionCodes"] == {"ARM64_V8A": 280180451}
+    assert targets[0]["version"] == "18.43.0"
+    assert targets[0]["versionCodes"] == {"ARM64_V8A": 280180430}
     assert targets[0]["isExperimental"] is False
 assert not patches["Custom app icon"].get("options"), "Icon choices must be in-app only"
 branding = Path("patches/src/main/kotlin/dev/vtsal/blinkit/patches/BrandingPatches.kt").read_text()

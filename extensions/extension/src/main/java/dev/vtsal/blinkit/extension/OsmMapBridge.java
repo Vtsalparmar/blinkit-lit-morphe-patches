@@ -33,7 +33,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * OSM basemap adapter for the verified Blinkit 18.45.1 map-ready callbacks.
+ * OSM basemap adapter for the verified Blinkit 18.43.0 map-ready callbacks.
  * Stock map remains the source of truth for gestures, projection, selection,
  * native camera callbacks and application data. Never synthesize an address,
  * order position or success callback.
@@ -155,7 +155,7 @@ public final class OsmMapBridge {
             if(active==null||active.closed)observeLegacy(owner);
         } catch (Exception ignored) { Log.w(TAG, "Invalid native camera target"); }
     }
-    // Exact parent fragment / binding / model fields from build 280180451.
+    // Exact parent fragment / binding / model fields from build 280180430.
     // Read only the initial coordinate and interaction policy, never address text.
     // A response can replace the Java page model without changing its actual
     // delivery location. Keep the painted camera only when the new page's
@@ -182,7 +182,7 @@ public final class OsmMapBridge {
                     s.pageReadOnly=Boolean.TRUE.equals(field(model,"shouldDisableMapInteraction"));s.pagePolicyKnown=true;
                     // Native model b(ApiParams) can substitute current GPS for
                     // missing query values. A review must never show that fallback.
-                    Object api=call(model,"n");
+                    Object api=call(model,"o");
                     double[] explicit=explicitAddress(api);
                     float zoom=(float)number(field(model,"zoomLevel"));
                     if(old!=model && s.target && explicit!=null && samePageTarget(s,explicit[0],explicit[1])){
@@ -250,7 +250,7 @@ public final class OsmMapBridge {
                     if(!samePageTarget(s,s.markerLat,s.markerLon)&&(readOnly(s)||!s.target))setModernTarget(owner,s.markerLat,s.markerLon,zoom);
                     Log.i(TAG,"Address config received before native map gate; marker available");
                 }else{
-                    double[] explicit=explicitAddress(call(model,"n"));
+                    double[] explicit=explicitAddress(call(model,"o"));
                     if(explicit!=null){s.explicitLat=explicit[0];s.explicitLon=explicit[1];if(readOnly(s)||!s.target)setModernTarget(owner,explicit[0],explicit[1],zoom);}
                     Log.i(TAG,"Address config received before native map gate; no draggable marker");
                 }
@@ -414,7 +414,7 @@ public final class OsmMapBridge {
             ClassLoader loader=owner.getClass().getClassLoader();
             Class<?> markerType=Class.forName(MARKER_DATA,false,loader);
             Class<?> listenerType=Class.forName("com.blinkit.commons.ui.ui.customviews.h",false,loader);
-            Class<?> concrete=Class.forName("com.blinkit.quickdelivery.ui.screens.address.map.views.i",false,loader);
+            Class<?> concrete=Class.forName("com.blinkit.quickdelivery.ui.screens.address.map.views.j",false,loader);
             java.lang.reflect.Constructor<?> ctor=concrete.getDeclaredConstructor(fragment.getClass(),action.getClass());
             ctor.setAccessible(true);Object listener=ctor.newInstance(fragment,action);
             Method pin=owner.getClass().getDeclaredMethod("setPinMarker",markerType);
@@ -501,7 +501,7 @@ public final class OsmMapBridge {
         try {
             Object address = optionalField(owner, "Q1");
             if (address == null) return false;
-            double lat = number(call(address, "U")), lon = number(call(address, "Z"));
+            double lat = number(call(address, "T")), lon = number(call(address, "Y"));
             return actual(lat, lon) &&
                 Math.abs(lat-s.chosenLat) <= .0002 &&
                 Math.abs(OsmGeometry.wrapLongitude(lon-s.chosenLon)) <= .0002;
@@ -987,7 +987,7 @@ public final class OsmMapBridge {
             if (Math.abs(tilt) > 1 || !Double.isFinite(bearing) || !Double.isFinite(zoom)
                     || zoom < 2 || zoom > 24 || (lat == 0 && lon == 0)) return null;
             Object projection = getProjection.invoke(map);
-            Method screen = projection.getClass().getMethod("J", ll.getClass());
+            Method screen = projection.getClass().getMethod("h0", ll.getClass());
             Point center = (Point)screen.invoke(projection, ll);
             // Calibrate the MapLibre 512px world scale to Google's actual projection
             // rather than assuming a particular density or Google zoom offset.
@@ -1159,7 +1159,7 @@ public final class OsmMapBridge {
                 Object cam = getCamera.invoke(map);
                 Object ll = field(cam, "a");
                 Object projection = getProjection.invoke(map);
-                Point p = (Point)projection.getClass().getMethod("J", ll.getClass()).invoke(projection, ll);
+                Point p = (Point)projection.getClass().getMethod("h0", ll.getClass()).invoke(projection, ll);
                 double x = (double)p.x / frame.getWidth(), y = (double)p.y / frame.getHeight();
                 if (x >= .05 && x <= .95 && y >= .05 && y <= .95) { pinX=x; pinY=y; }
             } catch (Exception ignored) {}

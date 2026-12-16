@@ -108,7 +108,7 @@ public final class NativeHistorySync{
     }
     private static byte[] account(boolean observe){
         try{
-            Object pref=type("com.bumptech.glide.f").getMethod("M").invoke(null);
+            Object pref=type("com.blinkit.preferences.b").getMethod("c").invoke(null);
             if(observe){
                 Object nativePrefs=field(pref,"a");
                 if(nativePrefs instanceof SharedPreferences&&watched!=nativePrefs){
@@ -188,7 +188,7 @@ public final class NativeHistorySync{
                     Object model=type("com.blinkit.consumerapp.deeplink.modelfetcher.a").getMethod("b",String.class,Map.class,Map.class).invoke(null,ROUTE,null,null);
                     if(model==null)throw new IllegalStateException();
                     String name=model.getClass().getName();
-                    Object params=call(model,"n");
+                    Object params=call(model,"o");
                     if(COMPOSE.equals(name)){
                         modelKind="Compose";run.repo=type("com.blinkit.commonwidgetized.compose.repository.helper.d").getConstructor().newInstance();
                     }else if(LEGACY.equals(name)){
@@ -254,7 +254,7 @@ public final class NativeHistorySync{
             if(!run.guard.accept(android.util.Base64.encodeToString(digest,android.util.Base64.NO_WRAP))){
                 stop("History sync stopped at page safety limit or repeated cursor");return;
             }
-            // APK classes4.dex: a0.C(Function2) delegates to a0.D with
+            // APK classes4.dex: c0.F(Function2) delegates to c0.G with
             // EmptyCoroutineContext. E installs its event loop, creates a
             // native blocking coroutine/Job, starts the suspend function and
             // waits for completion. Run this exclusively on the IO executor.
@@ -265,11 +265,11 @@ public final class NativeHistorySync{
             // Stock BaseApiVMImpl suspend operation calls repository interface i().
             // Its o.x implementation runs F()/z() to prepare native request body
             // before reaching y(). Alpha 9 skipped this entire preparation.
-            Method request=type("com.blinkit.commonwidgetized.core.repository.m").getMethod("i",type(PARAM),type("com.blinkit.commons.core.models.CacheParams"),boolean.class,type("kotlin.coroutines.e"));
-            Method runner=type("kotlinx.coroutines.a0").getMethod("C",function);
+            Method request=type("com.blinkit.commonwidgetized.core.repository.n").getMethod("i",type(PARAM),type("com.blinkit.commons.core.models.CacheParams"),boolean.class,type("kotlin.coroutines.d"));
+            Method runner=type("kotlinx.coroutines.c0").getMethod("F",function);
             Object operation=identityProxy(function,(p,m,args)->{
                 run.workerStage="Native coroutine invoked";
-                if(!"I".equals(m.getName())||args==null||args.length!=2||!impl.isInstance(args[1]))throw new IllegalStateException();
+                if(!"G".equals(m.getName())||args==null||args.length!=2||!impl.isInstance(args[1]))throw new IllegalStateException();
                 run.workerStage="Stock repository i";
                 // No cache parameters: perform the ordinary fresh history read.
                 try{return request.invoke(run.repo,nativeParams,null,false,args[1]);}
@@ -383,7 +383,7 @@ public final class NativeHistorySync{
                 stop("History scanned · "+loaded.size()+" delivered orders");return;
             }
             message="Syncing · "+pages+" pages";notifyUI();
-            Object nextParams=call(next,"f");
+            Object nextParams=call(next,"e");
             // Native next-page params only; no generated offsets or parallel flood.
             MAIN.postDelayed(()->{if(valid(run))fetch(run,nextParams);},350);
         }catch(Exception|LinkageError e){recordFailure(e);stop("History parsing stopped · retry sync");}

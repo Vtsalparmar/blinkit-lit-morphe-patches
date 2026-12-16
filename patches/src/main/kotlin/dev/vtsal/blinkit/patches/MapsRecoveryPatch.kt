@@ -60,7 +60,7 @@ private object AddressPageChildren : Fingerprint(definingClass = ADDRESS_CW, nam
 private object ModernMove : Fingerprint(definingClass = MODERN, name = "g",
     parameters = listOf("Ljava/lang/Double;", "Ljava/lang/Double;", "F"), returnType = "V")
 private object ModernMoveWithAction : Fingerprint(definingClass = MODERN, name = "c",
-    parameters = listOf("Ljava/lang/Double;", "Ljava/lang/Double;", "F", "Lcom/blinkit/features/remoteconfig/d;"), returnType = "F")
+    parameters = listOf("Ljava/lang/Double;", "Ljava/lang/Double;", "F", "Lcom/blinkit/features/remoteconfig/c;"), returnType = "F")
 private object ModernPin : Fingerprint(definingClass = MODERN, name = "setPinMarker",
     parameters = listOf(MARKER), returnType = "V")
 private object ModernListener : Fingerprint(definingClass = MODERN, name = "setDragListener",
@@ -105,15 +105,15 @@ val openStreetMap = patch(
     description = "Displays OpenStreetMap-based maps while preserving Blinkit's native map controls. Uses OpenFreeMap tiles without an API key.",
     default = true
 ) {
-    compatibleWith(Compatibility(name = "Blinkit", packageName = "com.grofers.customerapp",
-        apkFileType = ApkFileType.APKM, appIconColor = 0xF8CB46,
-        targets = listOf(AppTarget(version = "18.45.1",
-            versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180451), isExperimental = false))))
+    compatibleWith(Compatibility(name = "Blinkit Lit", packageName = "com.grofers.customerapp.lit",
+        apkFileType = ApkFileType.APK, appIconColor = 0xF8CB46,
+        targets = listOf(AppTarget(version = "18.43.0",
+            versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180430), isExperimental = false))))
     extendWith("extensions/extension.mpe")
     execute {
         val view = NativeMapReady.method
         val fragment = CrystalReady.method
-        // Exact classes, method descriptors, flags and registers from build 280180451.
+        // Exact classes, method descriptors, flags and registers from build 280180430.
         check(view.accessFlags == 0x19 && view.implementation?.registerCount == 6)
         check(fragment.accessFlags == 0x11 && fragment.implementation?.registerCount == 7)
         view.addInstructions(0, "invoke-static/range {p0 .. p1}, $BRIDGE->attachView(Ljava/lang/Object;Ljava/lang/Object;)V")
@@ -239,7 +239,7 @@ val openStreetMap = patch(
         // Original idle reads the native camera only after the GoogleMap
         // null check. Supply the actual settled OSM camera before that check,
         // keeping the stock listener, drag-end actions and model validation.
-        // In build 280180451 the binding read at code unit 5 follows h==1;
+        // In build 280180430 the binding read at code unit 5 follows h==1;
         // the camera result joins at the IF_EQZ at unit 22.
         val idleImpl = checkNotNull(modernIdle.implementation)
         val idleCode = idleImpl.instructions.toList()

@@ -29,7 +29,7 @@ import java.util.List;
 public final class ProfileIconPicker {
     // Preserve old preference indices for upgrades, but never display the
     // duplicate patch-selected DEFAULT or synthetic seasonal aliases.
-    private static final String[] LEGACY={"DEFAULT","DEFAULT","HFS","CHRISTMAS",
+    private static final String[] LEGACY={"DEFAULT","DEFAULT","HFS","DIWALI",
         "PATCH_MIDNIGHT","PATCH_GROCERY","PATCH_ROSE","PATCH_FESTIVE"};
     private static final String[] COMMUNITY={"PATCH_MIDNIGHT","PATCH_GROCERY","PATCH_ROSE","PATCH_FESTIVE"};
     private static final String[] COMMUNITY_LABEL={"Midnight Gold","Grocery Classic","Rose Minimal","Festive Glow"};
@@ -54,11 +54,14 @@ public final class ProfileIconPicker {
         catch(RuntimeException ignored){return false;}
     }
     private static ComponentName component(Context c,String alias){
-        return new ComponentName(c.getPackageName(),c.getPackageName()+"."+alias);
+        return new ComponentName(c.getPackageName(),(alias.startsWith("PATCH_")?c.getPackageName():"com.grofers.customerapp")+"."+alias);
     }
     private static String suffix(Context c,String full){
         String prefix=c.getPackageName()+".";
-        return full!=null&&full.startsWith(prefix)?full.substring(prefix.length()):null;
+        if(full==null)return null;
+        if(full.startsWith(prefix))return full.substring(prefix.length());
+        String stockPrefix="com.grofers.customerapp.";
+        return full.startsWith(stockPrefix)?full.substring(stockPrefix.length()):null;
     }
     private static boolean isHomeAlias(ActivityInfo i){
         return i!=null&&HOME.equals(i.targetActivity);
@@ -77,7 +80,7 @@ public final class ProfileIconPicker {
         // Keep the three verified original aliases and older community choices
         // discoverable even if a device's query omits a disabled alias.
         List<String> known=new ArrayList<>();
-        java.util.Collections.addAll(known,"DEFAULT","HFS","CHRISTMAS","PATCH_HFS","PATCH_CHRISTMAS");
+        java.util.Collections.addAll(known,"DEFAULT","HFS","DIWALI","PATCH_HFS","PATCH_DIWALI");
         java.util.Collections.addAll(known,COMMUNITY);
         for(String alias:known)if(!result.containsKey(alias))try{
             ActivityInfo info=pm.getActivityInfo(component(c,alias),PackageManager.MATCH_DISABLED_COMPONENTS);

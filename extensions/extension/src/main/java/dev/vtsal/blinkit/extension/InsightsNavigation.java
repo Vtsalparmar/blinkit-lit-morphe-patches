@@ -43,11 +43,11 @@ public final class InsightsNavigation {
         if(!TAB.equals(v.getClass().getName()))return false;
         Object model=field(v,"c");
         if(model==null)return false;
-        for(String method:new String[]{"w2","y2"}){
+        for(String method:new String[]{"v2","y2"}){
             Object state=model.getClass().getMethod(method).invoke(model);
             if(state==null)continue;
             Object text=state.getClass().getMethod("getTitle").invoke(state);
-            if(text!=null&&TITLES[i].equalsIgnoreCase(String.valueOf(text.getClass().getMethod("d3").invoke(text)).trim()))return true;
+            if(text!=null&&TITLES[i].equalsIgnoreCase(String.valueOf(text.getClass().getMethod("c3").invoke(text)).trim()))return true;
         }
         return false;
     }
@@ -69,38 +69,8 @@ public final class InsightsNavigation {
             tab.setPadding(original.getPaddingLeft(),original.getPaddingTop(),original.getPaddingRight(),original.getPaddingBottom());
             tab.setOnClickListener(v->open(bar));
             bar.addView(tab);host=new WeakReference<>(bar);boundActivity=new WeakReference<>(activity);
-            collapse(bar);
+
         }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
-    }
-    public static void collapse(ViewGroup bar){
-        if(bar==null||!RuntimePreferences.showDashboard())return;
-        try{
-            View local=bar.findViewWithTag(TAG);if(local==null)return;
-            float progress=((Number)field(bar,"V0")).floatValue();
-            if(active!=null&&active.bar==bar&&progress>=.99f)close();
-            float alpha=Math.max(0f,Math.min(1f,1f-progress));
-            local.setAlpha(alpha);local.setClickable(progress<.99f);
-            local.setImportantForAccessibility(progress<.99f?View.IMPORTANT_FOR_ACCESSIBILITY_YES:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
-    }
-    /** Handle only the fifth tab before stock dispatchTouchEvent's shape gate.
-     * Other gestures continue through the unmodified native dispatcher. */
-    public static boolean dispatchLocal(ViewGroup bar,MotionEvent e){
-        if(!RuntimePreferences.showDashboard()||bar==null||e==null)return false;
-        View local=bar.findViewWithTag(TAG);if(!(local instanceof LocalTab))return false;
-        LocalTab t=(LocalTab)local;
-        int action=e.getActionMasked();
-        boolean inside=e.getX()>=t.getX()&&e.getX()<t.getX()+t.getWidth()&&e.getY()>=t.getY()&&e.getY()<t.getY()+t.getHeight();
-        if(action==MotionEvent.ACTION_DOWN){
-            t.localGesture=inside&&t.isShown()&&t.isEnabled()&&t.getAlpha()>.01f;
-            return t.localGesture;
-        }
-        if(!t.localGesture)return false;
-        if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
-            t.localGesture=false;
-            if(action==MotionEvent.ACTION_UP&&inside){lastOpen="Tap received";t.performClick();}
-        }
-        return true;
     }
     private static Activity owner(Context c){
         for(int i=0;i<12&&c!=null;i++){
@@ -185,23 +155,6 @@ public final class InsightsNavigation {
         }
     }
 
-    /** Supply draw bounds for the floating bar without mutating its native animation. */
-    public static android.graphics.RectF floatingIndicatorBounds(View bar, android.graphics.RectF bounds) {
-        Session session = active != null ? active : exiting;
-        if (session == null || session.bar != bar || session.indicatorProgress <= 0f ||
-                session.local.getParent() != bar || session.local.getWidth() <= 0 || bounds.isEmpty()) {
-            return bounds;
-        }
-
-        float center = session.local.getX() + session.local.getWidth() / 2f;
-        float offset = (center - bounds.centerX()) * session.indicatorProgress;
-        android.graphics.RectF shifted = session.floatingBounds;
-        shifted.set(bounds);
-        shifted.offset(offset, 0f);
-        session.indicatorDrawn = true;
-        return shifted;
-    }
-
     private static View findIndicator(ViewGroup bar) {
         if (!(bar.getParent() instanceof ViewGroup)) return null;
         ViewGroup parent = (ViewGroup) bar.getParent();
@@ -231,7 +184,6 @@ public final class InsightsNavigation {
         float indicatorProgress=0f;
         android.animation.ValueAnimator transition;
         View indicatorView;
-        final android.graphics.RectF floatingBounds = new android.graphics.RectF();
         final android.graphics.RectF indicatorBounds=new android.graphics.RectF();
         final int[] indicatorPosition=new int[2],localPosition=new int[2];
         boolean indicatorDrawn;
@@ -398,7 +350,6 @@ public final class InsightsNavigation {
     /** Align to the measured native label and artwork, not fixed dp guesses.
      * Original DEX binding b.b is the title, b.d is the image view. */
     static final class LocalTab extends FrameLayout implements ViewTreeObserver.OnPreDrawListener{
-        boolean localGesture;
         final ViewGroup bar;
         final TextView label;
         InsightsTabGlyph icon;

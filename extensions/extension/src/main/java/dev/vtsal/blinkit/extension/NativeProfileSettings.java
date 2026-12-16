@@ -88,7 +88,7 @@ public final class NativeProfileSettings {
     public static boolean handle(Context c,Object action) {
         if (action == null || !DEEP.equals(action.getClass().getName())) return false;
         try {
-            if (!LINK.equals(action.getClass().getMethod("f").invoke(action))) return false;
+            if (!LINK.equals(action.getClass().getMethod("e").invoke(action))) return false;
         } catch (ReflectiveOperationException | RuntimeException ignored) { return false; }
         Context current = c;
         for(int i=0;i<8 && current!=null;i++) {

@@ -3,17 +3,8 @@ base=Path("extensions/extension/src/main/java/dev/vtsal/blinkit/extension")
 glow=(base/"CartPillGlow.java").read_text()
 cart=(base/"LiveCartValue.java").read_text()
 patch=Path("patches/src/main/kotlin/dev/vtsal/blinkit/patches/LiveCartValuePatch.kt").read_text()
-assert "pillCall.startRegister == 2 && pillCall.registerCount == 6" in patch
-assert "pillClip.index to glowHook" not in patch
-assert "composeModifier" not in patch
-assert "clipCall.registerC == 3 && clipCall.registerD == 8" in patch
-assert "val clipCandidates = code.withIndex().filter" in patch
-assert "index < pillBackground.index" in patch
-assert "(clipResult as? OneRegisterInstruction)?.registerA == 3" in patch
-assert "check(clipCandidates.size == 1)" in patch
-assert "val pillClip = clipCandidates.single()" in patch
-assert "val pillClip = code.withIndex().single" not in patch
-assert "pillClip.index < pillBackground.index" in patch
+assert 'methodAt(249).name == "b"' in patch
+assert 'composeOuterModifier' in patch and 'composeSubtitle' in patch
 assert glow.count("drawContent.invoke(draw)")==1
 assert 'getField("a").get(null)' in glow
 assert "Paint.Style.STROKE" not in glow and "paint(canvas,w,h" not in glow
@@ -24,7 +15,7 @@ assert "now-lastComposeDraw>90" in glow
 assert "ValueAnimator.areAnimatorsEnabled()" in glow
 assert "CartPillGlow.bindLegacy(view)" in cart
 assert "snapshot.amount!=null&&snapshot.quantity>0&&!old.equals(snapshot)" in cart
-assert "NATIVE_PILL_ID=0x7f0b05aa" in glow and "owner.findViewById(NATIVE_PILL_ID)" in glow
+assert "NATIVE_PILL_ID=0x7f0b05a9" in glow and "owner.findViewById(NATIVE_PILL_ID)" in glow
 assert 'pill="r"' not in glow and 'pill="d"' not in glow
 assert "Outer halo drawn" in glow and "Outer modifier failed:" in glow
 assert "HALO_DP=18f" in glow and "c.clipOutPath(interior)" in glow
@@ -32,8 +23,7 @@ assert "dark?DARK_HALO:LIGHT_HALO" in glow and "Math.exp(-.5*dist*dist/49.0)" in
 assert "c.drawBitmap(bitmap" in glow and "if(dist<=-1.0||dist>=pad)continue" in glow
 assert "CartPillGlow.install(app)" in cart and "SettingsStyle.dark(v.getContext())" in glow
 assert "outer(c,w,h,d,pulse(now),1f,dark())" in glow
-assert "parentCandidates.singleOrNull()" in patch and "composeOuterModifier" in patch
-assert "call.registerC == 4 && call.registerD == 3" in patch
+assert "padding.registerC == 9 && padding.registerD == 5" in patch
 assert "return full!=null?full:best" in glow
 assert "h.getOverlay().add(bloom)" in glow and "h.getOverlay().remove(bloom)" in glow
 assert "tree=null;removeBloom()" in glow and "if(!show){if(haloHost.get()!=null){removeBloom()" in glow

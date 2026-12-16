@@ -12,12 +12,13 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 
-private const val UPDATE = "Lcom/blinkit/app/update/playstore/b;"
+private const val UPDATE = "Lcom/blinkit/app/update/nonplaystore/e;"
 private const val TYPE = "Lcom/blinkit/app/update/core/constants/AppUpdateType;"
-private object StartUpdate : Fingerprint(
-    definingClass = UPDATE, name = "d0",
-    parameters = listOf("Ljava/lang/Integer;", "Lcom/google/android/play/core/appupdate/a;"),
-    returnType = "V"
+private object OptionalSheetAllowed : Fingerprint(
+    definingClass = UPDATE, name = "U",
+    parameters = listOf("Lcom/blinkit/app/update/core/configuration/OptionalUpdateConfiguration;",
+        "Lcom/blinkit/app/update/core/configuration/MandatoryUpdateConfiguration;", TYPE),
+    returnType = "Z"
 )
 
 @Suppress("unused")
@@ -27,25 +28,25 @@ val disableOptionalUpdateReminders = patch(
     default = true
 ) {
     compatibleWith(Compatibility(
-        name = "Blinkit", packageName = "com.grofers.customerapp",
-        apkFileType = ApkFileType.APKM, appIconColor = 0xF8CB46,
-        targets = listOf(AppTarget(version = "18.45.1",
-            versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180451), isExperimental = false))
+        name = "Blinkit Lit", packageName = "com.grofers.customerapp.lit",
+        apkFileType = ApkFileType.APK, appIconColor = 0xF8CB46,
+        targets = listOf(AppTarget(version = "18.43.0",
+            versionCodes = mapOf(SupportedAbi.ARM64_V8A to 280180430), isExperimental = false))
     ))
     execute {
         document("AndroidManifest.xml").use { markInstalled(it, "optional_update") }
-        val m = StartUpdate.method
-        check(m.accessFlags == 17 && m.implementation?.registerCount == 13)
-        check(checkNotNull(m.implementation).instructions.any {
-            val ref = (it as? ReferenceInstruction)?.reference as? FieldReference
-            it.opcode == Opcode.IGET_OBJECT && ref?.definingClass == UPDATE && ref.name == "f" && ref.type == TYPE
-        })
-        m.addInstructions(0, """
-            iget-object v0, p0, $UPDATE->f:$TYPE
-            sget-object v1, $TYPE->OPTIONAL:$TYPE
-            if-ne v0, v1, :original_update
-            return-void
-            :original_update
+        val method = OptionalSheetAllowed.method
+        check(method.accessFlags == 9 && method.implementation?.registerCount == 4)
+        val code = checkNotNull(method.implementation).instructions.toList()
+        val optional = (code[0] as ReferenceInstruction).reference as FieldReference
+        check(code[0].opcode == Opcode.SGET_OBJECT && optional.definingClass == TYPE &&
+            optional.name == "OPTIONAL" && code[1].opcode == Opcode.IF_NE)
+        method.addInstructions(0, """
+            sget-object v0, $TYPE->OPTIONAL:$TYPE
+            if-ne p2, v0, :stock_update
+            const/4 v0, 0x0
+            return v0
+            :stock_update
             nop
         """.trimIndent())
     }

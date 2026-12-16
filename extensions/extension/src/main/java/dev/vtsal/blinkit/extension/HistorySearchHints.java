@@ -30,7 +30,16 @@ public final class HistorySearchHints {
             }
             if(!HistoryHintPolicy.matches(prefix,hints)||grocery==null)return model;
             Object fixedText=text.getMethod("F",text,String.class).invoke(null,fixed!=null?fixed:grocery,HistoryHintPolicy.GROCERY);
-            return type.getConstructor(int.class,text,List.class).newInstance(3,fixedText,Collections.emptyList());
+            // 18.45.1 only has a zero-argument constructor. Keep the
+            // original search model intact if either assignment fails.
+            Object replacement=type.getConstructor().newInstance();
+            java.lang.reflect.Field hint=type.getDeclaredField("fixedHint");
+            java.lang.reflect.Field list=type.getDeclaredField("rotatingHints");
+            hint.setAccessible(true);
+            list.setAccessible(true);
+            hint.set(replacement,fixedText);
+            list.set(replacement,Collections.emptyList());
+            return replacement;
         }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){return model;}
     }
     private static boolean legacyMatches(Object model,List<?> values){

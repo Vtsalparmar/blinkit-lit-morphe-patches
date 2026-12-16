@@ -16,6 +16,8 @@ Android may require uninstalling a differently signed installation. Back up impo
 
 ## Compatibility
 
+Candidate 3 targets **Blinkit 18.45.1**, build 280180451, ARM64-v8a APKM. Import the candidate MPP locally. The published release and Candidate 2 use 18.44.0.
+
 See the [patch reference](../PATCHES.md) for current supported versions. v0.0.4 was validated with Blinkit 18.44.0 (build 280180440), package com.grofers.customerapp, ARM64-v8a APKM, Morphe Manager 2.10.2 and Patcher 2.8.2. Other builds and architectures have not been validated. [Device testing details](device-tests.md).
 
 ## Feature notes

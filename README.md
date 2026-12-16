@@ -51,9 +51,9 @@
 
 ## Compatibility
 
-**Blinkit 18.44.0** · ARM64-v8a · APKM
+**Blinkit 18.45.1** · ARM64-v8a · APKM
 
-Use the supported build (280180440). [Compatibility & installation notes](docs/user-guide.md#compatibility).
+Use the supported build (280180451). [Compatibility & installation notes](docs/user-guide.md#compatibility).
 
 ## Patches
 

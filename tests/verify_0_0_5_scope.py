@@ -12,7 +12,7 @@ allowed|={patch+"MapsRecoveryPatch.kt",patch+"MapsManifestPolicy.kt","patches/sr
 allowed|={patch+x+".kt" for x in ("BrandingPatches","ComfortPatches","DistrictShortcutPatch",
     "ExperiencePatches","LiveCartValuePatch","OptionalUpdatePatch","OrderHistoryPatch",
     "PrivacyPatches","SpendingDashboardPatch","SystemAppearancePatch")}
-allowed|={ext+x+".java" for x in ("HistorySearchHints","InsightsNavigation","LiveCartValue",
+allowed|={ext+x+".java" for x in ("CartPillGlow","HistorySearchHints","InsightsNavigation","LiveCartValue",
     "LocalCartStrip","OrderCardReader","OrderHistoryNavigation","ProfileIconPicker",
     "ProfileSettingsEntry","SpendingHistoryCapture")}
 changed=set(subprocess.check_output(["git","diff","--name-only",BASE,"HEAD","--","patches","extensions"],text=True).splitlines())

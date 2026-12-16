@@ -51,9 +51,9 @@ metadata={"created_at":release["publishedAt"].removesuffix("Z"),"description":Pa
 assert metadata["download_url"].endswith("/v0.0.5/patches-0.0.5.mpp")
 Path("patches-bundle.json").write_text(json.dumps(metadata,indent=2)+"\n")
 readme=Path("README.md")
-readme.write_text(readme.read_text().replace("The Lit test bundle is not yet published as a stable Morphe source.\n\n",""))
+readme.write_text(readme.read_text().replace("The Lit test bundle is not yet published as a stable Morphe source.\n\n","").replace("[Download test MPP](https://github.com/Vtsalparmar/blinkit-lit-morphe-patches/actions)", "[Add source](https://morphe.software/add-source?github=Vtsalparmar/blinkit-lit-morphe-patches&app=com.grofers.customerapp.lit)").replace("Import MPP locally", "Choose Blinkit Lit"))
 guide=Path("docs/user-guide.md")
-guide.write_text(guide.read_text().replace("All 15 patches in the Lit candidate are selected by default. Stable publication requires device validation.","All 15 patches in v0.0.5 are selected by default."))
+guide.write_text(guide.read_text().replace("All 15 patches in the Lit candidate are selected by default. Stable publication requires device validation.","All 15 patches in v0.0.5 are selected by default.").replace("The online source will be available after stable publication.", "You can also add the online source: https://github.com/Vtsalparmar/blinkit-lit-morphe-patches."))
 PY
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
